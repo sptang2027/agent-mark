@@ -1,0 +1,150 @@
+<div align="center">
+  <h1>agent-mark</h1>
+  <p><b>Non-occluding inline long-form annotations for desktop AI coding agents — starting with Antigravity Desktop.</b></p>
+  <p>Click any paragraph, nested list item, or highlighted phrase to annotate in a side popover without covering the text. Supports native voice dictation mirroring, image/file attachments, per-note quote modes, and 4 standalone themes (Apollo / Mint / Sky / Glass).<br>Zero dependencies. Zero app patching. 100% local.</p>
+  <p>
+    <a href="./README.md"><b>English</b></a> ·
+    <a href="./README.zh-CN.md">简体中文</a>
+  </p>
+  <p>
+    <a href="#install">Install</a> ·
+    <a href="#architecture--roadmap">Architecture &amp; Roadmap</a> ·
+    <a href="#companion-trio-find--mark--remember">Find / Mark / Remember</a> ·
+    <a href="#coexistence--migration">Coexistence &amp; Migration</a>
+  </p>
+</div>
+
+---
+
+## Why agent-mark?
+
+AI agents often return long, structured plans, diffs, and specs. Replying in one bottom text box forces you to copy-paste quotes back and forth or write vague instructions like "change the third bullet in section two".
+
+**agent-mark** turns any desktop AI response into a calm, non-occluding review surface — forming the **Find / Mark / Remember** companion trio alongside [**agent-finder**](https://github.com/sptang2027/agent-finder) (Find) and [**seen-it**](https://github.com/sptang2027/seen-it) (Remember).
+
+| Feature | What it solves | Highlights |
+| --- | --- | --- |
+| **Non-Occluding Side Popover &amp; Inline Strips** | Popups covering the exact sentence you are reviewing | Reserves dedicated right-side margin, opens directly at its final clamped position with zero vertical bounce, and collapses into crisp numbered note strips right below each paragraph, compact nested list item, or composite blockquote |
+| **3 Flexible Quote Modes** | Wasting context window on full quotes vs. losing precision | Default **Short Anchor** (`head…tail`), **Notes Only** (clean numbered points), or **Full Quote** (verbatim multi-line quote) — set globally or overridden per note |
+| **Voice Mirroring &amp; Attachments** | Dictating or attaching reference screenshots per point | Reuses native desktop voice dictation while masking the main composer so zero ghost text leaks; supports pasting, dragging, or picking images and files per note |
+| **4 Standalone Themes (Zero Companion Required)** | Wanting consistent visual polish across desktop clients | Switch **Apollo**, **Mint**, **Sky**, or **Glass** directly from the 4-dot swatch pill in the popover or session-notes drawer header (or `window.__agentMarkSetUiTheme(theme)`), persisted in `localStorage['agentMarkUiThemeV1']` with cross-tab sync |
+| **Clean Sent-Message Cards** | Raw annotation payloads cluttering chat history | Automatically renders sent annotation bundles as clean, collapsible cards while preserving the underlying message intact |
+| **Zero-Patch &amp; Seamless Coexistence** | Patching `app.asar` breaks macOS code signatures | Never modifies `/Applications/Antigravity.app`; shares the cold-start relaunch lock with **AGY Plus** and **agent-finder**, and auto-bridges search results from **agent-finder** |
+
+---
+
+## Companion Trio: Find · Mark · Remember
+
+Each tool is standalone and modular — install one or combine all three:
+
+| Role | Tool | What it does |
+| --- | --- | --- |
+| **Find** | [**agent-finder**](https://github.com/sptang2027/agent-finder) | Edge-reveal fisheye timeline, pre-compact history recovery &amp; cross-conversation full-text search |
+| **Mark** | **agent-mark** *(this repo)* | Non-occluding inline paragraph/selection annotations, voice mirroring, image/file attachments &amp; structured reply assembly |
+| **Remember** | [**seen-it**](https://github.com/sptang2027/seen-it) | Local AI memory for watched videos, docs, reference images &amp; repos so agents stop re-fetching |
+| **Hub** | [**agy-plus**](https://github.com/sptang2027/agy-plus) | Optional Antigravity UI hub (live EN/ZH toggle &amp; dual-ring quota/context monitor) |
+
+---
+
+## Architecture &amp; Roadmap
+
+`agent-mark` cleanly separates the pure annotation core, the shared UI layer, and per-host desktop adapters:
+
+```text
+agent-mark/
+├── src/
+│   ├── core/annotator-core.js         # Pure zero-DOM core: ordering, anchors, prompt assembly, parser & store
+│   ├── ui/annotator-ui.js             # Shared UI: side popover, inline strips, voice mirror, 4 themes & adapter hooks
+│   └── adapters/
+│       └── antigravity/               # Antigravity Desktop adapter (zero-patch loopback CDP)
+│           ├── overlay-entry.js       # Isolated window.__agentMark* runtime + neutral bridge
+│           ├── relaunch-lock.mjs      # Shared cold-start lock (45s TTL + .reap atomic reclaim)
+│           ├── apps.mjs / targets.mjs # Process-tree & loopback allowlist checks
+│           └── cdp-daemon.mjs / cli.mjs
+├── tools/build.mjs                    # Zero-dependency bundler (`am-ag-<12>` SHA-256 fingerprint, --check)
+├── mac/                               # LaunchAgent, install / update / uninstall scripts
+└── tests/                             # Node.js 22 native regression suite
+```
+
+### Multi-Desktop Support Roadmap
+
+| Desktop Client | Priority / Status | Technical Assessment |
+| --- | --- | --- |
+| **Antigravity Desktop** (macOS) | ✅ Ready (v1.0) | Zero-patch event-driven loopback CDP; full paragraph/selection, voice mirroring, attachments &amp; `agent-finder` bridge |
+| **DeepSeek Harness** (Desktop) | 🔜 Priority 1 | Verified Electron 44 runtime with high zero-patch CDP feasibility; plugs directly into the `src/adapters/` boundary |
+| **Codex Desktop** (`/Applications/ChatGPT.app`) | 🔜 Priority 2 | Verified Chromium 159 runtime; requires runtime verification of its debug-directory guard before shipping adapter |
+
+> **Scope note:** `agent-mark` focuses exclusively on desktop GUI agent clients where zero-patch inline DOM annotation adds real ergonomic value. Claude and CLI-only clients are intentionally out of scope.
+
+---
+
+## Privacy &amp; Security
+
+- **100% local**: Drafts, preferences, and attachments stay strictly on your machine (`localStorage` + in-memory `File` handles). No cloud calls, no analytics, no telemetry.
+- **Loopback-only CDP**: Attaches exclusively to `127.0.0.1` on the debugging port owned by the verified Antigravity Desktop process, with strict WebSocket URL and target allowlist validation.
+- **Zero dependencies**: Built purely on Node.js 22+ standard library.
+
+---
+
+## Install
+
+### Requirements
+- **macOS 13+** (Apple Silicon or Intel)
+- **Node.js 22+**
+- **Antigravity Desktop** (`/Applications/Antigravity.app` or `~/Applications/Antigravity.app`)
+
+### Option 1: CLI (Recommended)
+
+```bash
+cd ~
+git clone https://github.com/sptang2027/agent-mark.git
+cd agent-mark
+chmod +x mac/install.sh Install-Agent-Mark.command Update-Agent-Mark.command Uninstall-Agent-Mark.command
+./mac/install.sh
+```
+
+> Keep the cloned folder in a permanent location (not `/tmp`) because the macOS LaunchAgent references it directly.
+
+### Option 2: Double-Click
+Double-click **`Install-Agent-Mark.command`** (right-click → Open if macOS prompts about an unidentified developer).
+
+### Option 3: Let Your AI Agent Install It
+Send this repository URL to your coding agent:
+
+> Install https://github.com/sptang2027/agent-mark following its `AGENTS.md`.
+
+### Why does Antigravity restart once on cold launch?
+macOS forces a 3-way trade-off between (1) keeping Google's original code signature untouched, (2) launching from the original Dock icon, and (3) never restarting once on cold launch. **agent-mark** preserves (1) and (2): when Antigravity starts without `--remote-debugging-port`, the daemon gracefully relaunches it once with `--remote-debugging-port=0` in 3–10 seconds.
+
+---
+
+## Coexistence &amp; Migration
+
+- **Automatic `agent-finder` bridge**: Exposes neutral `window.__agentMarkBridge` (`{ isPanelOpen, addExternalNote, getUiTheme, getLang, setUiTheme, version: '1' }`) and mounts `window.__agAnnotatorBridge` as a compatibility alias when absent, so search results in `agent-finder` automatically gain one-click **Annotate / Add Note**.
+- **Lossless migration from AGY Plus**: Automatically reads existing drafts from `agZhAnnotations:<conversationId>`, quote mode from `agZhAnnotQuoteModeV2`, and theme fallback from `agZhUiThemeV1` — zero lost drafts on upgrade.
+- **Strict DOM isolation**: Owned root nodes carry `data-agent-mark-own="1"` (plus `data-ag-zh-ui="1"` so translation overlays skip them); hot reloads only touch `data-agent-mark-own="1"` nodes.
+- **Shared relaunch lock**: Uses `${os.tmpdir()}/antigravity-cdp-relaunch-desktop.lock` (45s TTL + atomic `.reap` reclaim) so running alongside `AGY Plus` and `agent-finder` never double-restarts Antigravity.
+
+---
+
+## Useful Commands
+
+| Action | Command | Launcher |
+| --- | --- | --- |
+| Check status (read-only) | `node mac/bin/agent-mark.js --status` | — |
+| Install | `./mac/install.sh` | `Install-Agent-Mark.command` |
+| Update | `./mac/update.sh` | `Update-Agent-Mark.command` |
+| Uninstall | `./mac/uninstall.sh` | `Uninstall-Agent-Mark.command` |
+| Verify LaunchAgent | `launchctl list \| grep agent-mark` | — |
+
+## Development
+
+```bash
+node tools/build.mjs                               # Build mac/bin/overlay.generated.mjs
+node tools/build.mjs --check                       # Verify build matches src/
+node --test --test-timeout=30000 tests/*.test.mjs  # Run regression tests
+```
+
+## License
+
+Licensed under the [MIT License](./LICENSE). Unofficial community project; not affiliated with Google, DeepSeek, or OpenAI.

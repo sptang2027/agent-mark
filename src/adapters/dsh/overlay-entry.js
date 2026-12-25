@@ -251,19 +251,62 @@
     return false;
   }
 
+  function collectDshConversationAncestors(scope) {
+    const ancestors = [];
+    if (!scope) return ancestors;
+    const chain = [];
+    let cur = scope.parentElement;
+    let outerMainIdx = -1;
+    let outerConvIdx = -1;
+    for (let depth = 0; depth < 24 && cur && cur !== document.body && cur !== document.documentElement; depth += 1) {
+      chain.push(cur);
+      if (!isInSidebarOrOwnUi(cur)) {
+        if (cur.tagName === 'MAIN' || cur.getAttribute?.('role') === 'main') {
+          outerMainIdx = chain.length - 1;
+        }
+        if (
+          cur.hasAttribute?.('data-conversation-session') ||
+          cur.hasAttribute?.('data-conversation-scroll') ||
+          cur.hasAttribute?.('data-conversation-content') ||
+          cur.hasAttribute?.('data-chat-history')
+        ) {
+          outerConvIdx = chain.length - 1;
+        }
+      }
+      cur = cur.parentElement;
+    }
+    const stopIdx = outerMainIdx >= 0 ? outerMainIdx : outerConvIdx;
+    if (stopIdx < 0) return ancestors;
+    for (let i = 0; i <= stopIdx; i += 1) {
+      const el = chain[i];
+      if (!el || isInSidebarOrOwnUi(el)) continue;
+      ancestors.push(el);
+    }
+    return ancestors;
+  }
+
   function findExplicitConversationAttr(attrNames, scope) {
     if (!scope) return '';
     try {
-      for (const attr of attrNames) {
-        if (!isInSidebarOrOwnUi(scope)) {
+      if (!isInSidebarOrOwnUi(scope)) {
+        for (const attr of attrNames) {
           const ownVal = sanitizeSessionId(scope.getAttribute?.(attr));
           if (ownVal) return ownVal;
         }
+      }
+      for (const attr of attrNames) {
         const nodes = scope.querySelectorAll?.(`[${attr}]`) || [];
         for (const el of nodes) {
           if (!el || isInSidebarOrOwnUi(el)) continue;
           const safe = sanitizeSessionId(el.getAttribute?.(attr));
           if (safe) return safe;
+        }
+      }
+      const convAncestors = collectDshConversationAncestors(scope);
+      for (const anc of convAncestors) {
+        for (const attr of attrNames) {
+          const ancVal = sanitizeSessionId(anc.getAttribute?.(attr));
+          if (ancVal) return ancVal;
         }
       }
     } catch {}
@@ -348,7 +391,7 @@
 
     // 1. Strictly prefer explicit session/conversation/thread ID attributes inside active conversation scope (never sidebar)
     const explicitId = findExplicitConversationAttr(
-      ['data-session-id', 'data-conversation-id', 'data-thread-id'],
+      ['data-conversation-session', 'data-session-id', 'data-conversation-id', 'data-thread-id'],
       activeScope
     );
     if (explicitId) return `dsh:${explicitId}`;
@@ -608,9 +651,13 @@
   function findDshMainComposerContainer() {
     const input = findDshComposerEditableInput();
     if (!input) {
+      const directCard = document.querySelector?.('[data-composer-card]');
+      if (directCard && !directCard.closest?.(DSH_OWN_UI_SELECTOR)) return directCard;
       const direct = document.querySelector?.('[data-composer-seat]');
       return direct && !direct.closest?.(DSH_OWN_UI_SELECTOR) ? direct : null;
     }
+    const card = input.closest?.('[data-composer-card]');
+    if (card && !card.closest?.(DSH_OWN_UI_SELECTOR)) return card;
     const seat = input.closest?.('[data-composer-seat]');
     if (seat && !seat.closest?.(DSH_OWN_UI_SELECTOR)) return seat;
     const form = input.closest?.('form');
@@ -623,6 +670,161 @@
       cur = cur.parentElement;
     }
     return input.parentElement || input;
+  }
+
+  function resolveCurrentReactFiber(fiber) {
+    if (!fiber) return null;
+    try {
+      let root = fiber;
+      let hops = 0;
+      while (root && root.return && hops < 2000) {
+        root = root.return;
+        hops += 1;
+      }
+      if (root && root.stateNode && root.stateNode.current && root.stateNode.current !== root && fiber.alternate) {
+        return fiber.alternate;
+      }
+    } catch {}
+    return fiber;
+  }
+
+  function findDshNativeVoiceButton() {
+    const input = findDshComposerEditableInput();
+    const scope =
+      input?.closest?.('[data-composer-card]') ||
+      document.querySelector?.('[data-composer-card]') ||
+      findDshMainComposerContainer();
+    if (!scope || !scope.querySelectorAll) return null;
+
+    try {
+      const directNodes = scope.querySelectorAll(
+        'button[aria-label*="开始录音"], button[aria-label*="停止录音"], button[class*="pn0E2q_trigger"]'
+      );
+      for (const btn of directNodes) {
+        if (!btn || btn.closest?.(DSH_OWN_UI_SELECTOR)) continue;
+        if (isElVisible(btn)) return btn;
+      }
+    } catch {}
+
+    const buttons = Array.from(scope.querySelectorAll('button'));
+    for (const btn of buttons) {
+      if (!btn || btn.closest?.(DSH_OWN_UI_SELECTOR)) continue;
+      if (!isElVisible(btn)) continue;
+      const aria = String(btn.getAttribute?.('aria-label') || '');
+      const cls = typeof btn.className === 'string' ? btn.className : String(btn.getAttribute?.('class') || '');
+      if (/(?:开始录音|停止录音|结束录音|start recording|stop recording)/i.test(aria) || cls.includes('pn0E2q_trigger')) {
+        return btn;
+      }
+    }
+    return null;
+  }
+
+  function readDshVoiceFiberState(node, out) {
+    if (!node) return;
+    try {
+      const fiberKey = Object.keys(node).find((k) => k.startsWith('__reactFiber'));
+      if (!fiberKey) return;
+      let f = resolveCurrentReactFiber(node[fiberKey]);
+      for (let i = 0; i < 16 && f; i += 1) {
+        const props = f.memoizedProps;
+        if (props && typeof props === 'object') {
+          const hasVoiceContext =
+            'isRecording' in props ||
+            'recording' in props ||
+            'isListening' in props ||
+            'isDictating' in props ||
+            'isStarting' in props ||
+            'isTranscribing' in props ||
+            'isFinalizing' in props ||
+            'audioPhase' in props ||
+            'recordingState' in props ||
+            'voiceState' in props ||
+            typeof props.stopRecording === 'function' ||
+            typeof props.cancelRecording === 'function' ||
+            typeof props.onStopRecording === 'function' ||
+            typeof props.onCancelRecording === 'function' ||
+            typeof props.startRecording === 'function';
+
+          if (out.audioPhase === null) {
+            if (typeof props.audioPhase === 'string') {
+              out.audioPhase = props.audioPhase;
+            } else if (typeof props.recordingState === 'string' || typeof props.voiceState === 'string') {
+              const rawState = String(props.recordingState || props.voiceState || '').toLowerCase();
+              if (/(?:^|[\s_-])(?:transcribing|finalizing|processing|submitting)(?:$|[\s_-])/.test(rawState)) out.audioPhase = 'finalizing';
+              else if (/(?:^|[\s_-])(?:recording|listening|dictating|starting|active|live)(?:$|[\s_-])/.test(rawState)) out.audioPhase = 'recording';
+              else if (/(?:^|[\s_-])(?:idle|ready|stopped|inactive|none|off)(?:$|[\s_-])/.test(rawState)) out.audioPhase = 'idle';
+            } else if (props.isTranscribing === true || props.isFinalizing === true) {
+              out.audioPhase = 'finalizing';
+            } else if (
+              props.isRecording === true ||
+              props.recording === true ||
+              props.isListening === true ||
+              props.isDictating === true ||
+              props.isStarting === true
+            ) {
+              out.audioPhase = 'recording';
+            } else if (
+              props.isRecording === false ||
+              props.recording === false ||
+              props.isListening === false ||
+              props.isDictating === false
+            ) {
+              out.audioPhase = 'idle';
+            }
+          }
+
+          if (!out.cancelRecording) {
+            if (typeof props.cancelRecording === 'function') out.cancelRecording = props.cancelRecording;
+            else if (typeof props.onCancelRecording === 'function') out.cancelRecording = props.onCancelRecording;
+            else if (hasVoiceContext && typeof props.cancel === 'function') out.cancelRecording = props.cancel;
+          }
+          if (!out.stopRecording) {
+            if (typeof props.stopRecording === 'function') out.stopRecording = props.stopRecording;
+            else if (typeof props.onStopRecording === 'function') out.stopRecording = props.onStopRecording;
+            else if (hasVoiceContext && typeof props.stop === 'function') out.stopRecording = props.stop;
+          }
+          if (!out.startRecording) {
+            if (typeof props.startRecording === 'function') out.startRecording = props.startRecording;
+            else if (typeof props.onStartRecording === 'function') out.startRecording = props.onStartRecording;
+          }
+          if (out.audioPhase !== null && out.cancelRecording && out.stopRecording) break;
+        }
+        f = f.return;
+      }
+    } catch {}
+  }
+
+  function getDshNativeVoiceActions(btn) {
+    const out = { audioPhase: null, cancelRecording: null, stopRecording: null, startRecording: null };
+    if (btn && btn.isConnected === false) return out;
+    const targetBtn = btn || findDshNativeVoiceButton();
+    if (targetBtn) {
+      readDshVoiceFiberState(targetBtn, out);
+    }
+    if (out.audioPhase === null && targetBtn) {
+      const label = `${targetBtn.getAttribute?.('aria-label') || ''} ${targetBtn.getAttribute?.('title') || ''}`;
+      if (/(?:停止|结束|stop)/i.test(label) || targetBtn.getAttribute?.('aria-pressed') === 'true' || targetBtn.getAttribute?.('data-active') === 'true') {
+        out.audioPhase = 'recording';
+      } else if (/(?:转写|识别中|transcrib|finaliz|process)/i.test(label)) {
+        out.audioPhase = 'finalizing';
+      } else if (/(?:开始录音|start recording)/i.test(label)) {
+        out.audioPhase = 'idle';
+      }
+    }
+    if (!out.cancelRecording && out.stopRecording) {
+      out.cancelRecording = out.stopRecording;
+    }
+    return out;
+  }
+
+  function isDshNativeVoiceRecording(btn) {
+    if (!btn || btn.isConnected === false) return false;
+    const label = `${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`;
+    if (/(?:停止|结束|stop)/i.test(label)) return true;
+    if (btn.getAttribute?.('aria-pressed') === 'true') return true;
+    if (btn.getAttribute?.('data-active') === 'true' || btn.getAttribute?.('data-recording') === 'true') return true;
+    const actions = getDshNativeVoiceActions(btn);
+    return actions.audioPhase === 'recording';
   }
 
   function isExplicitSendIcon(btn) {
@@ -1050,6 +1252,9 @@
           findMainComposerContainer: findDshMainComposerContainer,
           findMainComposerFooter: findDshMainComposerFooter,
           findComposerSendButton: findDshComposerSendButton,
+          findNativeVoiceButton: findDshNativeVoiceButton,
+          isNativeVoiceRecording: isDshNativeVoiceRecording,
+          getNativeVoiceActions: getDshNativeVoiceActions,
           findChatPaneElement: findDshChatPaneElement,
           readComposerDraftText: readDshComposerDraftText,
           writeTextIntoComposer: writeTextIntoDshLexical,

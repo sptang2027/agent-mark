@@ -522,7 +522,20 @@ function createDshDomSandbox({
           .join('\n');
       },
       set innerHTML(v) {
-        this._innerHTML = String(v ?? '');
+        const html = String(v ?? '');
+        this._innerHTML = html;
+        if (html.includes('class="ag-annot-pop-ta"')) {
+          childNodes.length = 0;
+          const ta = createEl('textarea');
+          ta.className = 'ag-annot-pop-ta';
+          const voiceBtn = createEl('button');
+          voiceBtn.setAttribute('data-action', 'voice-note');
+          const closeBtn = createEl('button');
+          closeBtn.setAttribute('data-action', 'close-editor');
+          this.appendChild(ta);
+          this.appendChild(voiceBtn);
+          this.appendChild(closeBtn);
+        }
       },
       get innerHTML() {
         return this._innerHTML || '';
@@ -654,6 +667,7 @@ function createDshDomSandbox({
           '.panel-card': createEl('div'),
           '.dock-bar': createEl('div'),
           '.note-mode-popover': createEl('div'),
+          '.theme-picker-popover': createEl('div'),
           '.slot-root': createEl('div'),
           '.sb-root': createEl('div'),
         };
@@ -1540,6 +1554,171 @@ test('DSH send button detection prefers explicit send semantics over earlier gen
 
     assert.equal(genericClicks, 0, 'must not click earlier generic submit button');
     assert.ok(env.getSubmittedText()?.includes('精准点击发送按钮'));
+  } finally {
+    env.win.__agentMarkCleanup?.();
+    for (const id of env.timers) clearInterval(id);
+  }
+});
+
+test('DSH Bug 2 & 4 & 6 回归：[data-composer-card] 居中对齐、data-conversation-session 会话隔离、原生录音按钮匹配与录音态识别', async () => {
+  const built = buildArtifacts();
+  const noUrlLoc = { protocol: 'dsh-app:', hostname: 'app', port: '', pathname: '/', search: '', hash: '' };
+  const env = createDshDomSandbox({ location: noUrlLoc, nodeKey: 'node-0', turnId: 'turn-1' });
+  try {
+    // 1) DSH data-conversation-session 精准隔离会话 ID
+    env.convScroll.setAttribute('data-conversation-session', 'dsh_conv_sess_99');
+
+    // 2) 用 [data-composer-card="true"] 包裹 lexicalEl 与底栏按钮，模拟窄居中卡片（width=620, left=290）置于宽 [data-composer-seat]（width=1160, left=20）内
+    const composerSeat = env.lexicalEl.parentElement;
+    composerSeat.getBoundingClientRect = () => ({ left: 20, right: 1180, top: 680, bottom: 780, width: 1160, height: 100 });
+    const composerCard = env.document.createElement('div');
+    composerCard.setAttribute('data-composer-card', 'true');
+    composerCard.getBoundingClientRect = () => ({ left: 290, right: 910, top: 690, bottom: 770, width: 620, height: 80 });
+    composerSeat.appendChild(composerCard);
+    composerCard.appendChild(env.lexicalEl);
+    composerCard.appendChild(env.composerFooter);
+
+    env.convScroll.getBoundingClientRect = () => ({ left: 0, right: 1200, top: 0, bottom: 800, width: 1200, height: 800 });
+    env.assistantP1.getBoundingClientRect = () => ({ left: 100, top: 180, right: 640, bottom: 220, width: 540, height: 40 });
+    env.sendBtn.getBoundingClientRect = () => ({ left: 860, top: 720, right: 896, bottom: 750, width: 36, height: 30 });
+
+    // 3) 放入 DSH 原生麦克风按钮（开始录音 / pn0E2q_trigger），点击后切换为停止录音态并附带 React Fiber 停止回调
+    const dshMicBtn = env.document.createElement('button');
+    dshMicBtn.className = 'btn pn0E2q_trigger';
+    dshMicBtn.setAttribute('aria-label', '开始录音');
+    dshMicBtn.getBoundingClientRect = () => ({ left: 820, top: 720, right: 850, bottom: 750, width: 30, height: 30 });
+    let micClicks = 0;
+    let isRecordingNow = false;
+    let fiberStopCalled = 0;
+    dshMicBtn.__reactFiber$dsh = {
+      memoizedProps: {
+        get isRecording() {
+          return isRecordingNow;
+        },
+        stopRecording: () => {
+          fiberStopCalled += 1;
+          isRecordingNow = false;
+          dshMicBtn.setAttribute('aria-label', '开始录音');
+          dshMicBtn.removeAttribute('data-active');
+        },
+      },
+      return: null,
+    };
+    dshMicBtn.addEventListener('click', () => {
+      micClicks += 1;
+      isRecordingNow = !isRecordingNow;
+      if (isRecordingNow) {
+        dshMicBtn.setAttribute('aria-label', '停止录音');
+        dshMicBtn.setAttribute('data-active', 'true');
+      } else {
+        dshMicBtn.setAttribute('aria-label', '开始录音');
+        dshMicBtn.removeAttribute('data-active');
+      }
+    });
+    env.composerFooter.appendChild(dshMicBtn);
+
+    vm.runInNewContext(built.dshOverlay, env.sandbox);
+
+    assert.equal(env.win.__agentMarkGetState().conversationId, 'dsh:dsh_conv_sess_99');
+
+    // 添加一条外部批注展开 dock，验证其严格对齐 [data-composer-card] (left=290, width=620) 而非宽 [data-composer-seat]
+    env.win.__agentMarkBridge.addExternalNote({
+      quote: 'First, isolate the shared lock file under os.tmpdir().',
+      comment: '验证 DSH 便签居中卡片对齐',
+    });
+    const ovHost = env.document.body.querySelector('[data-ag-annot-overlay="1"]');
+    const dockWrap = ovHost.shadowRoot.querySelector('.dock-wrap');
+    assert.equal(dockWrap.style.left, '290px', 'DSH 暂存便签条应左对齐 [data-composer-card]');
+    assert.equal(dockWrap.style.width, '620px', 'DSH 暂存便签条宽度应严格对齐 [data-composer-card]');
+
+    // 打开段落批注并点击批注框麦克风，验证成功调用 DSH 原生录音按钮而不闪退
+    env.document.dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      clientX: 150,
+      clientY: 190,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    env.document.dispatchEvent({
+      type: 'click',
+      button: 0,
+      clientX: 150,
+      clientY: 190,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    const editorHost = env.document.body.querySelector('[data-ag-annot-editor="1"]');
+    assert.ok(editorHost && editorHost.classList.contains('is-open'));
+    const editorVoiceBtn = editorHost.querySelector('[data-action="voice-note"]');
+    assert.ok(editorVoiceBtn, 'editorHost 内应存在 [data-action="voice-note"]');
+
+    // 点击批注框麦克风 -> 真实唤醒 DSH 原生录音按钮，并保持录音态不立即关闭
+    editorVoiceBtn.click();
+    assert.equal(micClicks, 1, '点击批注框麦克风应真实触发 DSH 原生录音按钮');
+    assert.equal(dshMicBtn.getAttribute('aria-label'), '停止录音');
+    assert.equal(editorVoiceBtn.classList.contains('is-recording'), true, '批注框麦克风应处于录音激活态而非立即关闭');
+
+    // 再次点击批注框麦克风停止录音 -> 触发原生停止并切回非录音态
+    editorVoiceBtn.click();
+    assert.equal(micClicks, 2, '再次点击批注框麦克风应触发原生停止录音');
+    assert.equal(dshMicBtn.getAttribute('aria-label'), '开始录音');
+    // 关闭编辑框时立即清理（无残留定时器/状态）
+    editorHost.querySelector('[data-action="close-editor"]').click();
+    assert.equal(fiberStopCalled, 0);
+  } finally {
+    env.win.__agentMarkCleanup?.();
+    for (const id of env.timers) clearInterval(id);
+  }
+});
+
+test('DSH 复审回归：外层 body/壳层存在共享 data-session-id 时，内部会话独立 data-session-id 优先，绝不跨会话误发', async () => {
+  const built = buildArtifacts();
+  const noUrlLoc = { protocol: 'dsh-app:', hostname: 'app', port: '', pathname: '/', search: '', hash: '' };
+  const env = createDshDomSandbox({ location: noUrlLoc, initialDraft: 'B draft' });
+  try {
+    env.document.body.setAttribute('data-session-id', 'shared-app-shell');
+    env.turn.setAttribute('data-session-id', 'thread_A');
+
+    vm.runInNewContext(built.dshOverlay, env.sandbox);
+    assert.equal(env.win.__agentMarkGetState().conversationId, 'dsh:thread_A');
+
+    env.win.__agentMarkBridge.addExternalNote({
+      quote: env.assistantP1.textContent,
+      comment: 'A only',
+    });
+
+    // 切换到会话 B，内部 turn 的 data-session-id 更新为 thread_B
+    env.turn.setAttribute('data-session-id', 'thread_B');
+    env.userP.textContent = 'B opening';
+    env.assistantP1.textContent = 'B reply';
+
+    env.document.dispatchEvent({
+      type: 'keydown',
+      key: 'Enter',
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      isComposing: false,
+      target: env.lexicalEl,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(env.win.__agentMarkGetState().conversationId, 'dsh:thread_B');
+    assert.equal(env.getSubmittedText(), null, 'DSH 切换会话后绝不可命中外层共享 ID 导致把 A 批注发到 B');
+
+    // 外层滚动容器带共享 data-session-id、内部节点带独立 data-conversation-id 时，内部属性仍优先于祖先高优先级属性
+    env.convScroll.setAttribute('data-session-id', 'shared-scroll-session');
+    env.turn.removeAttribute('data-session-id');
+    env.turn.setAttribute('data-conversation-id', 'conv_inner_C');
+    assert.equal(env.win.__agentMarkGetState().conversationId, 'dsh:conv_inner_C');
   } finally {
     env.win.__agentMarkCleanup?.();
     for (const id of env.timers) clearInterval(id);

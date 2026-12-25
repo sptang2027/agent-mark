@@ -70,6 +70,7 @@ function createSandboxEnv({
           '.panel-card': createEl('div'),
           '.dock-bar': createEl('div'),
           '.note-mode-popover': createEl('div'),
+          '.theme-picker-popover': createEl('div'),
           '.slot-root': createEl('div'),
           '.sb-root': createEl('div'),
         };

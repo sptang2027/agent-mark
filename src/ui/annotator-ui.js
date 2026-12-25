@@ -86,6 +86,13 @@ export function createDesktopAnnotatorController({
     return 'sky';
   }
 
+  const THEME_DOT_COLORS = Object.freeze({
+    apollo: '#25638D',
+    mint: '#4A8374',
+    sky: '#D14D24',
+    glass: '#147BF6',
+  });
+
   function getThemeMetaList(isZh) {
     return [
       { id: 'apollo', label: isZh ? '阿波罗' : 'Apollo' },
@@ -95,17 +102,21 @@ export function createDesktopAnnotatorController({
     ];
   }
 
-  function renderThemeSwatchesHtml(isZh, variant = 'panel') {
-    const groupCls = variant === 'editor' ? 'ag-annot-theme-swatches' : 'am-theme-swatches';
-    const btnCls = variant === 'editor' ? 'ag-annot-theme-dot' : 'am-theme-dot';
-    const items = getThemeMetaList(isZh)
-      .map((item) => {
-        const active = uiTheme === item.id;
-        const title = isZh ? `切换外观：${item.label}` : `Theme: ${item.label}`;
-        return `<button type="button" class="${btnCls} is-${item.id}${active ? ' is-active' : ''}" data-action="select-ui-theme" data-ui-theme="${item.id}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" aria-pressed="${active ? 'true' : 'false'}"></button>`;
-      })
-      .join('');
-    return `<div class="${groupCls}" role="group" aria-label="${isZh ? '外观主题' : 'Theme'}">${items}</div>`;
+  function getThemeLabel(themeId, isZh) {
+    const item = getThemeMetaList(isZh).find((m) => m.id === themeId);
+    return item ? item.label : isZh ? '晴空' : 'Sky';
+  }
+
+  function renderThemeTriggerHtml(isZh, variant = 'panel') {
+    const btnCls = variant === 'editor' ? 'ag-annot-theme-trigger' : 'am-theme-trigger';
+    const dotCls = variant === 'editor' ? 'ag-annot-theme-trigger-dot' : 'am-theme-trigger-dot';
+    const labelCls = variant === 'editor' ? 'ag-annot-theme-trigger-label' : 'am-theme-trigger-label';
+    const caretCls = variant === 'editor' ? 'ag-annot-theme-trigger-caret' : 'am-theme-trigger-caret';
+    const curLabel = getThemeLabel(uiTheme, isZh);
+    const title = isZh ? `外观主题：${curLabel}` : `Theme: ${curLabel}`;
+    const expanded = Boolean(activeThemePicker && activeThemePicker.source === variant);
+    const dotBg = THEME_DOT_COLORS[uiTheme] || THEME_DOT_COLORS.sky;
+    return `<button type="button" class="${btnCls}${expanded ? ' is-open' : ''}" data-ag-zh-ui="1" data-action="toggle-theme-picker" data-theme-source="${variant}" data-ui-theme="${uiTheme}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" aria-haspopup="dialog" aria-expanded="${expanded ? 'true' : 'false'}"><span class="${dotCls} is-${uiTheme}" style="background:${dotBg};" aria-hidden="true"></span><span class="${labelCls}">${escapeHtml(curLabel)}</span><span class="${caretCls}" aria-hidden="true">▾</span></button>`;
   }
 
   let enabled = isEnabled !== false;
@@ -117,10 +128,14 @@ export function createDesktopAnnotatorController({
   let panelOpen = false;
   let quoteMenuOpen = false;
   let activeNoteModeMenu = null; // { noteId, triggerEl, source }
+  let activeThemePicker = null; // { triggerEl, source }
+  let editorDragCaptureAttached = false;
+  const handledDropEvents = new WeakSet();
   let quoteMode = 'anchor'; // 'anchor'(默认精简定位) | 'none'(仅发批注) | 'full'(完整原文)
   let editingId = null;
   let pendingBlockClickDown = null;
   let lastWindowFocusAt = 0;
+  let lastUserTabAt = 0;
   let hoveredBlockEl = null;
   let activeBlockEl = null;
   let flashingBlockEl = null;
@@ -400,6 +415,19 @@ export function createDesktopAnnotatorController({
   }
 
   function getNativeVoiceActions(btn) {
+    if (typeof adapter?.getNativeVoiceActions === 'function') {
+      try {
+        const custom = adapter.getNativeVoiceActions(btn);
+        if (custom && typeof custom === 'object') {
+          return {
+            audioPhase: typeof custom.audioPhase === 'string' ? custom.audioPhase : null,
+            cancelRecording: typeof custom.cancelRecording === 'function' ? custom.cancelRecording : null,
+            stopRecording: typeof custom.stopRecording === 'function' ? custom.stopRecording : null,
+            startRecording: typeof custom.startRecording === 'function' ? custom.startRecording : null,
+          };
+        }
+      } catch {}
+    }
     const out = { audioPhase: null, cancelRecording: null, stopRecording: null, startRecording: null };
     // Antigravity 开启 dictationRework 时，进入 finalizing / submitting 会把原生麦克风按钮整块卸载；
     // 必须同时回退查 .agy-composer-footer（常驻挂载在 VRd 下方第 1 层）和底栏子控件，并解析 React 18 current Fiber，绝不丢失 finalizing 阶段！
@@ -435,6 +463,11 @@ export function createDesktopAnnotatorController({
 
   function isNativeVoiceRecording(btn) {
     if (!btn) return false;
+    if (typeof adapter?.isNativeVoiceRecording === 'function') {
+      try {
+        return Boolean(adapter.isNativeVoiceRecording(btn));
+      } catch {}
+    }
     const phase = getNativeAudioPhase(btn);
     if (phase) return phase === 'recording';
     const label = `${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`;
@@ -442,6 +475,13 @@ export function createDesktopAnnotatorController({
     const cls = String(btn.className || '');
     if (/\bbg-red-500\b/.test(cls)) return true;
     return btn.getAttribute?.('data-recording') === 'true' || btn.getAttribute?.('aria-pressed') === 'true';
+  }
+
+  function isHostNativeVoiceReactivated() {
+    const nativeBtn = findNativeVoiceButton();
+    if (nativeBtn && isNativeVoiceRecording(nativeBtn)) return true;
+    const phase = getNativeAudioPhase(nativeBtn);
+    return phase === 'recording';
   }
 
   function clearMainComposerVoiceMask() {
@@ -541,11 +581,13 @@ export function createDesktopAnnotatorController({
   }
 
   function clearComposerInput(input, origEditorState = null) {
-    if (typeof adapter?.clearComposerInput === 'function') {
-      return Boolean(adapter.clearComposerInput(input, origEditorState));
-    }
-    if (!input) return false;
+    const prevMutating = internalComposerMutating;
+    internalComposerMutating = true;
     try {
+      if (typeof adapter?.clearComposerInput === 'function') {
+        return Boolean(adapter.clearComposerInput(input, origEditorState));
+      }
+      if (!input) return false;
       const lexicalEditor = input.__lexicalEditor;
       if (lexicalEditor && origEditorState && typeof lexicalEditor.setEditorState === 'function') {
         try {
@@ -565,35 +607,33 @@ export function createDesktopAnnotatorController({
         return true;
       }
       if (input.isContentEditable || input.getAttribute?.('contenteditable') || input.getAttribute?.('data-lexical-editor')) {
-        internalComposerMutating = true;
+        selectAllInEditable(input);
+        let cleared = false;
         try {
-          selectAllInEditable(input);
-          let cleared = false;
+          cleared = typeof document.execCommand === 'function' && document.execCommand('delete', false, null);
+        } catch {}
+        if (!cleared || readComposerDraftText(input).length > 0) {
           try {
-            cleared = typeof document.execCommand === 'function' && document.execCommand('delete', false, null);
+            input.dispatchEvent(
+              new InputEvent('beforeinput', {
+                bubbles: true,
+                cancelable: true,
+                inputType: 'deleteContentBackward',
+                data: null,
+              })
+            );
           } catch {}
-          if (!cleared || readComposerDraftText(input).length > 0) {
-            try {
-              input.dispatchEvent(
-                new InputEvent('beforeinput', {
-                  bubbles: true,
-                  cancelable: true,
-                  inputType: 'deleteContentBackward',
-                  data: null,
-                })
-              );
-            } catch {}
-          }
-          if (readComposerDraftText(input).length > 0) {
-            input.textContent = '';
-            input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward', data: null }));
-          }
-        } finally {
-          internalComposerMutating = false;
+        }
+        if (readComposerDraftText(input).length > 0) {
+          input.textContent = '';
+          input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward', data: null }));
         }
         return true;
       }
     } catch {}
+    finally {
+      internalComposerMutating = prevMutating;
+    }
     return false;
   }
 
@@ -797,11 +837,13 @@ export function createDesktopAnnotatorController({
   }
 
   function writeTextIntoComposer(input, text) {
-    if (typeof adapter?.writeTextIntoComposer === 'function') {
-      return Boolean(adapter.writeTextIntoComposer(input, text));
-    }
-    if (!input) return false;
+    const prevMutating = internalComposerMutating;
+    internalComposerMutating = true;
     try {
+      if (typeof adapter?.writeTextIntoComposer === 'function') {
+        return Boolean(adapter.writeTextIntoComposer(input, text));
+      }
+      if (!input) return false;
       input.focus();
       if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') {
         const proto = input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -844,6 +886,9 @@ export function createDesktopAnnotatorController({
         return true;
       }
     } catch {}
+    finally {
+      internalComposerMutating = prevMutating;
+    }
     return false;
   }
 
@@ -1669,6 +1714,7 @@ export function createDesktopAnnotatorController({
       [data-ag-annot-pane-shifted="1"] {
         padding-right: var(--ag-annot-reserve, 0px) !important;
         box-sizing: border-box !important;
+        transition: none !important;
       }
 
       /* Light DOM 系统外观（浅银灰磨砂）右侧批注面板 */
@@ -1697,7 +1743,7 @@ export function createDesktopAnnotatorController({
         --ag-p-btn-fg: #ffffff;
         --ag-p-danger: #dc2626;
         position: fixed !important;
-        z-index: 2147483638 !important;
+        z-index: 2147483640 !important;
         width: 348px;
         max-width: calc(100vw - 24px) !important;
         max-height: calc(100vh - 112px) !important;
@@ -1770,42 +1816,48 @@ export function createDesktopAnnotatorController({
         gap: 8px !important;
         flex-shrink: 0 !important;
       }
-      .ag-annot-theme-swatches {
+      .ag-annot-theme-trigger {
+        appearance: none !important;
         display: inline-flex !important;
         align-items: center !important;
         gap: 5px !important;
-        padding: 3px 6px !important;
+        height: 24px !important;
+        padding: 0 8px 0 7px !important;
         border-radius: 999px !important;
         background: var(--ag-p-chip-bg) !important;
         border: 1px solid var(--ag-p-chip-border) !important;
-      }
-      .ag-annot-theme-dot {
-        appearance: none !important;
-        width: 11px !important;
-        height: 11px !important;
-        padding: 0 !important;
-        border-radius: 999px !important;
-        border: 1px solid rgba(15, 23, 42, 0.22) !important;
+        color: var(--ag-p-fg) !important;
+        font-family: inherit !important;
+        font-size: 11px !important;
+        font-weight: 500 !important;
+        line-height: 1 !important;
         cursor: pointer !important;
-        transition: transform 0.12s ease, box-shadow 0.12s ease !important;
+        user-select: none !important;
+        transition: background 0.12s ease, border-color 0.12s ease !important;
       }
-      .ag-annot-theme-dot:hover {
-        transform: scale(1.16) !important;
+      .ag-annot-theme-trigger:hover,
+      .ag-annot-theme-trigger.is-open {
+        background: var(--ag-p-hover) !important;
+        border-color: var(--ag-p-accent) !important;
       }
-      .ag-annot-theme-dot.is-apollo {
-        background: linear-gradient(135deg, #d7d4c8 48%, #2d6e96 52%) !important;
+      .ag-annot-theme-trigger-dot {
+        width: 8px !important;
+        height: 8px !important;
+        border-radius: 999px !important;
+        flex-shrink: 0 !important;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12) !important;
       }
-      .ag-annot-theme-dot.is-mint {
-        background: linear-gradient(135deg, #f5f1df 48%, #4f8c7c 52%) !important;
+      .ag-annot-theme-trigger-dot.is-apollo { background: #25638D !important; }
+      .ag-annot-theme-trigger-dot.is-mint { background: #4A8374 !important; }
+      .ag-annot-theme-trigger-dot.is-sky { background: #D14D24 !important; }
+      .ag-annot-theme-trigger-dot.is-glass { background: #147BF6 !important; }
+      .ag-annot-theme-trigger-label {
+        white-space: nowrap !important;
       }
-      .ag-annot-theme-dot.is-sky {
-        background: linear-gradient(135deg, #fbf7ec 48%, #2b78a9 52%) !important;
-      }
-      .ag-annot-theme-dot.is-glass {
-        background: linear-gradient(135deg, #f2f5fa 45%, #0a7aff 55%) !important;
-      }
-      .ag-annot-theme-dot.is-active {
-        box-shadow: 0 0 0 1.5px var(--ag-p-quote-bg), 0 0 0 3px var(--ag-p-accent) !important;
+      .ag-annot-theme-trigger-caret {
+        font-size: 9px !important;
+        opacity: 0.65 !important;
+        line-height: 1 !important;
       }
       .ag-annot-pop-title {
         font-size: 14px !important;
@@ -3341,42 +3393,48 @@ export function createDesktopAnnotatorController({
         gap: 8px;
         flex-shrink: 0;
       }
-      .am-theme-swatches {
+      .am-theme-trigger {
+        appearance: none;
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 3px 6px;
+        height: 24px;
+        padding: 0 8px 0 7px;
         border-radius: 999px;
         background: var(--hover);
         border: 1px solid var(--border);
-      }
-      .am-theme-dot {
-        appearance: none;
-        width: 11px;
-        height: 11px;
-        padding: 0;
-        border-radius: 999px;
-        border: 1px solid rgba(15, 23, 42, 0.24);
+        color: var(--fg);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 1;
         cursor: pointer;
-        transition: transform 0.12s ease, box-shadow 0.12s ease;
+        user-select: none;
+        transition: background 0.12s ease, border-color 0.12s ease;
       }
-      .am-theme-dot:hover {
-        transform: scale(1.16);
+      .am-theme-trigger:hover,
+      .am-theme-trigger.is-open {
+        border-color: var(--accent);
+        background: var(--accent-soft);
       }
-      .am-theme-dot.is-apollo {
-        background: linear-gradient(135deg, #d7d4c8 48%, #2d6e96 52%);
+      .am-theme-trigger-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
       }
-      .am-theme-dot.is-mint {
-        background: linear-gradient(135deg, #f5f1df 48%, #4f8c7c 52%);
+      .am-theme-trigger-dot.is-apollo { background: #25638D; }
+      .am-theme-trigger-dot.is-mint { background: #4A8374; }
+      .am-theme-trigger-dot.is-sky { background: #D14D24; }
+      .am-theme-trigger-dot.is-glass { background: #147BF6; }
+      .am-theme-trigger-label {
+        white-space: nowrap;
       }
-      .am-theme-dot.is-sky {
-        background: linear-gradient(135deg, #fbf7ec 48%, #2b78a9 52%);
-      }
-      .am-theme-dot.is-glass {
-        background: linear-gradient(135deg, #f2f5fa 45%, #0a7aff 55%);
-      }
-      .am-theme-dot.is-active {
-        box-shadow: 0 0 0 1.5px var(--bg-soft, #fff), 0 0 0 3px var(--accent);
+      .am-theme-trigger-caret {
+        font-size: 9px;
+        opacity: 0.65;
+        line-height: 1;
       }
       .panel-list {
         overflow-y: auto;
@@ -3695,7 +3753,7 @@ export function createDesktopAnnotatorController({
       }
       .note-mode-popover {
         position: fixed;
-        z-index: 2147483642;
+        z-index: 2147483643;
         min-width: 124px;
         padding: 4px;
         border-radius: 12px;
@@ -3869,6 +3927,141 @@ export function createDesktopAnnotatorController({
         background: #7FB5D8;
         color: #13242E;
       }
+      .theme-picker-popover {
+        position: fixed;
+        z-index: 2147483644;
+        width: 244px;
+        padding: 10px;
+        border-radius: 14px;
+        border: 1px solid var(--glass-border);
+        background: linear-gradient(155deg, rgba(250, 252, 255, 0.94) 0%, rgba(238, 243, 250, 0.90) 100%);
+        backdrop-filter: blur(26px) saturate(180%);
+        -webkit-backdrop-filter: blur(26px) saturate(180%);
+        box-shadow:
+          0 18px 40px -10px rgba(15, 23, 42, 0.24),
+          0 4px 12px -2px rgba(15, 23, 42, 0.08),
+          inset 0 1px 1px rgba(255, 255, 255, 0.92);
+        color: var(--fg);
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .theme-picker-popover.is-open {
+        display: flex;
+      }
+      .ov-root.is-dark .theme-picker-popover,
+      .ov-root.is-dark[data-theme="glass"] .theme-picker-popover {
+        background: linear-gradient(155deg, rgba(44, 49, 60, 0.94) 0%, rgba(28, 32, 41, 0.90) 100%);
+        box-shadow:
+          0 22px 48px -10px rgba(0, 0, 0, 0.64),
+          inset 0 1px 1px rgba(255, 255, 255, 0.16);
+      }
+      .ov-root[data-theme="apollo"] .theme-picker-popover {
+        background: #EBE6D8;
+        border: 1.5px solid #3C3A34;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: 0 4px 0 rgba(60, 58, 52, 0.28), 0 12px 26px rgba(35, 45, 48, 0.22);
+      }
+      .ov-root.is-dark[data-theme="apollo"] .theme-picker-popover {
+        background: #232D30;
+        border: 1.5px solid rgba(108, 232, 164, 0.48);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: 0 4px 0 rgba(12, 18, 20, 0.72), 0 16px 36px -10px rgba(0, 0, 0, 0.56);
+      }
+      .ov-root[data-theme="mint"] .theme-picker-popover {
+        background: #FAF6E6;
+        border: 1.5px solid #234A42;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: 0 4px 0 rgba(35, 74, 66, 0.28), 0 12px 26px rgba(29, 59, 53, 0.20);
+      }
+      .ov-root.is-dark[data-theme="mint"] .theme-picker-popover {
+        background: #19322C;
+        border: 1.5px solid #7EC5A9;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: 0 4px 0 rgba(8, 20, 17, 0.66), 0 16px 36px -10px rgba(0, 0, 0, 0.54);
+      }
+      .ov-root[data-theme="sky"] .theme-picker-popover {
+        background: #FBF7EC;
+        border: 1.5px solid #B8733B;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: 0 4px 0 rgba(184, 115, 59, 0.28), 0 12px 26px rgba(28, 58, 78, 0.20);
+      }
+      .ov-root.is-dark[data-theme="sky"] .theme-picker-popover {
+        background: #18303D;
+        border: 1.5px solid #C98449;
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+        box-shadow: 0 4px 0 rgba(10, 22, 30, 0.62), 0 16px 36px -10px rgba(0, 0, 0, 0.54);
+      }
+      .theme-picker-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 0 2px;
+      }
+      .theme-picker-title {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--fg);
+      }
+      .theme-picker-current {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .theme-picker-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+      }
+      .theme-picker-card {
+        appearance: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 8px 4px;
+        border-radius: 10px;
+        border: 1.5px solid var(--border);
+        background: transparent;
+        color: var(--fg);
+        font-family: inherit;
+        font-size: 10.5px;
+        font-weight: 500;
+        line-height: 1.15;
+        cursor: pointer;
+        user-select: none;
+        transition: border-color 0.12s ease, background 0.12s ease;
+      }
+      .theme-picker-card:hover {
+        background: var(--hover);
+      }
+      .theme-picker-card.is-active {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+        font-weight: 600;
+      }
+      .theme-picker-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        flex-shrink: 0;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+      }
+      .theme-picker-dot.is-apollo { background: #25638D; }
+      .theme-picker-dot.is-mint { background: #4A8374; }
+      .theme-picker-dot.is-sky { background: #D14D24; }
+      .theme-picker-dot.is-glass { background: #147BF6; }
+      .theme-picker-name {
+        white-space: nowrap;
+      }
       .send-pill-btn {
         appearance: none;
         border: none;
@@ -3922,13 +4115,32 @@ export function createDesktopAnnotatorController({
     }, durationMs);
   }
 
-  function syncThemeSwatchButtons(container) {
+  function syncThemeTriggerButtons(container) {
     if (!container || typeof container.querySelectorAll !== 'function') return;
+    const isZh = lang === 'zh';
+    const curLabel = getThemeLabel(uiTheme, isZh);
+    const title = isZh ? `外观主题：${curLabel}` : `Theme: ${curLabel}`;
+    const dotBg = THEME_DOT_COLORS[uiTheme] || THEME_DOT_COLORS.sky;
+    container.querySelectorAll('[data-action="toggle-theme-picker"]').forEach((btn) => {
+      btn.setAttribute?.('data-ui-theme', uiTheme);
+      btn.setAttribute?.('title', title);
+      btn.setAttribute?.('aria-label', title);
+      const dot = btn.querySelector?.('.ag-annot-theme-trigger-dot, .am-theme-trigger-dot');
+      if (dot) {
+        dot.classList?.remove?.('is-apollo', 'is-mint', 'is-sky', 'is-glass');
+        dot.classList?.add?.(`is-${uiTheme}`);
+        if (dot.style) dot.style.background = dotBg;
+      }
+      const lbl = btn.querySelector?.('.ag-annot-theme-trigger-label, .am-theme-trigger-label');
+      if (lbl) lbl.textContent = curLabel;
+    });
     container.querySelectorAll('[data-action="select-ui-theme"]').forEach((btn) => {
       const active = btn.getAttribute?.('data-ui-theme') === uiTheme;
       btn.classList?.toggle?.('is-active', active);
       btn.setAttribute?.('aria-pressed', active ? 'true' : 'false');
     });
+    const curEl = container.querySelector?.('.theme-picker-current');
+    if (curEl) curEl.textContent = curLabel;
   }
 
   function applyUiThemeAttr() {
@@ -3938,12 +4150,16 @@ export function createDesktopAnnotatorController({
     } catch {}
     if (editorHost) {
       editorHost.setAttribute('data-theme', uiTheme);
-      syncThemeSwatchButtons(editorHost);
+      syncThemeTriggerButtons(editorHost);
     }
     const ovRoot = overlayShadow?.querySelector?.('.ov-root');
     if (ovRoot) {
       ovRoot.setAttribute('data-theme', uiTheme);
-      syncThemeSwatchButtons(ovRoot);
+      syncThemeTriggerButtons(ovRoot);
+    }
+    const themePop = overlayShadow?.querySelector?.('.theme-picker-popover');
+    if (themePop) {
+      syncThemeTriggerButtons(themePop);
     }
     for (const host of blockSlots.values()) {
       const sr = host?.shadowRoot?.querySelector?.('.slot-root');
@@ -4021,6 +4237,7 @@ export function createDesktopAnnotatorController({
             <div class="dock-bar"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>
           </div>
           <div class="note-mode-popover" role="listbox" data-ag-zh-ui="1"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>
+          <div class="theme-picker-popover" role="dialog" data-ag-zh-ui="1"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>
         </div>
       `;
 
@@ -4524,6 +4741,43 @@ export function createDesktopAnnotatorController({
     return true;
   }
 
+  function releaseStoppingVoiceSessionForUserTakeover() {
+    const sess = voiceSession;
+    if (!sess || sess.mode !== 'native' || !sess.stopping) return false;
+    if (sess.pollTimer) {
+      clearInterval(sess.pollTimer);
+      sess.pollTimer = null;
+    }
+    if (sess.finalizeTimer) {
+      clearTimeout(sess.finalizeTimer);
+      sess.finalizeTimer = null;
+    }
+    if (sess.finalizeInterval) {
+      clearInterval(sess.finalizeInterval);
+      sess.finalizeInterval = null;
+    }
+    if (sess.waitStartTimer) {
+      clearTimeout(sess.waitStartTimer);
+      sess.waitStartTimer = null;
+    }
+    if (typeof sess.unsubLexical === 'function') {
+      try {
+        sess.unsubLexical();
+      } catch {}
+      sess.unsubLexical = null;
+    }
+    clearMainComposerVoiceMask();
+    lastCleanVoiceBaseline = null;
+    voiceSession = null;
+    if (editingId !== sess.noteId && store && (!sess.convId || store.getConversationId() === sess.convId)) {
+      store.finalizeEdit(sess.noteId);
+      renderInlineSlots();
+    }
+    updateEditorVoiceUI();
+    renderDock();
+    return true;
+  }
+
   function clearPostVoiceGuard() {
     if (!postVoiceGuard) return;
     if (postVoiceGuard.timer) {
@@ -4544,6 +4798,10 @@ export function createDesktopAnnotatorController({
     clearPostVoiceGuard();
     if (!mounted || !enabled || !sess || sess.mode !== 'native') return;
     if (!isVoiceSessionInOriginContext(sess)) return;
+    if (isHostNativeVoiceReactivated()) {
+      lastCleanVoiceBaseline = null;
+      return;
+    }
     const guard = {
       mode: 'native',
       convId: sess.convId || store?.getConversationId?.() || null,
@@ -4569,7 +4827,22 @@ export function createDesktopAnnotatorController({
         clearPostVoiceGuard();
         return;
       }
+      // 宿主原生录音重新激活时立即终止旧批注收尾同步，绝不把新听写草稿吞进旧批注或清空主输入框
+      if (isHostNativeVoiceReactivated()) {
+        clearPostVoiceGuard();
+        lastCleanVoiceBaseline = null;
+        return;
+      }
       const mainInput = guard.mainInput;
+      // 非 Lexical 输入框（如 ProseMirror / textarea）若已被用户主动聚焦，立即放行，绝不吞掉新草稿
+      if (!fromAudioSync && mainInput && !mainInput.__lexicalEditor) {
+        const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+        if (activeEl && (activeEl === mainInput || mainInput.contains?.(activeEl))) {
+          clearPostVoiceGuard();
+          lastCleanVoiceBaseline = null;
+          return;
+        }
+      }
       const curMain = readComposerDraftText(mainInput);
       const baseTarget = String(guard.origMainDraft || '').trim();
       if (curMain === baseTarget) return;
@@ -4748,22 +5021,28 @@ export function createDesktopAnnotatorController({
         syncLatestNativeDelta();
       }
       const boundBtn = sess.nativeBtn?.isConnected ? sess.nativeBtn : inOriginContext ? findNativeVoiceButton() : null;
-      const actions = getNativeVoiceActions(boundBtn);
-      if (
-        actions.cancelRecording &&
-        ((actions.audioPhase && actions.audioPhase !== 'idle') || (inOriginContext && sess.nativeStartedByUs))
-      ) {
+      const actions =
+        boundBtn || inOriginContext
+          ? getNativeVoiceActions(boundBtn)
+          : { audioPhase: null, cancelRecording: null, stopRecording: null, startRecording: null };
+      const isPhaseActive = Boolean(actions.audioPhase && actions.audioPhase !== 'idle');
+      const isBtnRecording = Boolean(boundBtn && isNativeVoiceRecording(boundBtn));
+      const isCurrentlyActive = actions.audioPhase ? isPhaseActive : isBtnRecording;
+      if (actions.cancelRecording && isCurrentlyActive) {
         sess.nativeClickStopSent = true;
         try {
           actions.cancelRecording();
         } catch {}
-      } else if (!sess.nativeClickStopSent && boundBtn) {
+      } else if (
+        !sess.nativeClickStopSent &&
+        boundBtn &&
+        isBtnRecording &&
+        (!actions.audioPhase || actions.audioPhase === 'recording')
+      ) {
         sess.nativeClickStopSent = true;
-        if (isNativeVoiceRecording(boundBtn) || (inOriginContext && sess.nativeStartedByUs)) {
-          try {
-            boundBtn.click();
-          } catch {}
-        }
+        try {
+          boundBtn.click();
+        } catch {}
       }
       finalizeClose();
       return;
@@ -4773,12 +5052,17 @@ export function createDesktopAnnotatorController({
       sess.nativeClickStopSent = true;
       const inOriginContext = isVoiceSessionInOriginContext(sess);
       const nativeBtn = sess.nativeBtn?.isConnected ? sess.nativeBtn : inOriginContext ? findNativeVoiceButton() : null;
-      const actions = getNativeVoiceActions(nativeBtn);
-      if (nativeBtn && (isNativeVoiceRecording(nativeBtn) || (inOriginContext && sess.nativeStartedByUs))) {
+      const actions =
+        nativeBtn || inOriginContext
+          ? getNativeVoiceActions(nativeBtn)
+          : { audioPhase: null, cancelRecording: null, stopRecording: null, startRecording: null };
+      const isBtnRecording = Boolean(nativeBtn && isNativeVoiceRecording(nativeBtn));
+      const isPhaseRecording = actions.audioPhase === 'recording';
+      if (nativeBtn && isBtnRecording && (!actions.audioPhase || isPhaseRecording)) {
         try {
           nativeBtn.click();
         } catch {}
-      } else if (actions.stopRecording && (actions.audioPhase === 'recording' || (inOriginContext && sess.nativeStartedByUs))) {
+      } else if (actions.stopRecording && isPhaseRecording) {
         try {
           actions.stopRecording();
         } catch {}
@@ -4790,6 +5074,7 @@ export function createDesktopAnnotatorController({
     sess.stopping = true;
     sess.stopRequestedAt = Date.now();
     sess.idleSinceAt = 0;
+    sess.leftRecordingAfterStop = !isHostNativeVoiceReactivated();
     sess.sawFiberPhase = Boolean(getNativeAudioPhase(findNativeVoiceButton()));
     updateEditorVoiceUI();
 
@@ -4799,12 +5084,20 @@ export function createDesktopAnnotatorController({
         stopVoiceInput({ immediate: true, keepEditorDetached: true, skipRestoreDraft: true });
         return;
       }
+      const nativeBtn = findNativeVoiceButton();
+      const phase = getNativeAudioPhase(nativeBtn);
+      const recNow = phase ? phase === 'recording' : isNativeVoiceRecording(nativeBtn);
+      if (!recNow) {
+        sess.leftRecordingAfterStop = true;
+      } else if (sess.leftRecordingAfterStop || sess.idleSinceAt > 0) {
+        // 原生录音在停止离录后又被用户重新拉起：立刻退出旧批注收尾，绝不覆盖旧批注、绝不清空主框、也不再挂载收尾守卫
+        releaseStoppingVoiceSessionForUserTakeover();
+        return;
+      }
       syncLatestNativeDelta();
       const now = Date.now();
       const elapsed = now - sess.stopRequestedAt;
       const sinceLastChange = now - (sess.lastTextChangeAt || sess.stopRequestedAt);
-      const nativeBtn = findNativeVoiceButton();
-      const phase = getNativeAudioPhase(nativeBtn);
 
       if (phase) {
         sess.sawFiberPhase = true;
@@ -4961,6 +5254,12 @@ export function createDesktopAnnotatorController({
         }
         // 仍在等待上一条 finalizing 结束前，绝不把上一条残留文字错同步到新批注里
         if (sess.waitStartTimer) return;
+        // 若旧批注已停止并脱离录音态后，宿主原生听写又被用户重新激活（如 120ms 内快捷键再开听写），
+        // 必须在 Lexical 同步回调里第一时间退出收尾，绝不把新听写草稿覆盖进旧批注！
+        if (sess.stopping && (sess.leftRecordingAfterStop || sess.idleSinceAt > 0) && isHostNativeVoiceReactivated()) {
+          releaseStoppingVoiceSessionForUserTakeover();
+          return;
+        }
         const curMain = readComposerDraftText(sess.mainInput);
         const delta = extractVoiceDelta(sess.origMainDraft, curMain);
         if (delta) {
@@ -5128,10 +5427,25 @@ export function createDesktopAnnotatorController({
             sess.recordedUndo = true;
           }
         };
-        rec.onerror = () => {
+        rec.onerror = (ev) => {
           if (voiceSession === sess) {
             voiceSession = null;
             updateEditorVoiceUI();
+            const errCode = String(ev?.error || '').toLowerCase();
+            if (errCode !== 'aborted') {
+              const isZh = lang === 'zh';
+              let msg = isZh ? '语音识别不可用，请改用键盘或系统听写' : 'Voice recognition unavailable';
+              if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+                msg = isZh ? '未获得麦克风权限或语音服务受限' : 'Microphone permission or speech service denied';
+              } else if (errCode === 'network') {
+                msg = isZh ? '语音识别网络连接失败，请稍后重试' : 'Speech recognition network error';
+              } else if (errCode === 'no-speech') {
+                msg = isZh ? '未检测到语音输入' : 'No speech detected';
+              } else if (errCode === 'audio-capture') {
+                msg = isZh ? '未检测到可用麦克风设备' : 'No microphone detected';
+              }
+              showToast(msg, 3200);
+            }
           }
         };
         rec.onend = () => {
@@ -5152,6 +5466,8 @@ export function createDesktopAnnotatorController({
 
   function finishCurrentEditing({ keepPaneReserve = false, immediateStopVoice = false } = {}) {
     closeNoteModeMenu();
+    closeThemePicker();
+    detachEditorDragCapture();
     pendingBlockClickDown = null;
     if (voiceSession && (!voiceSession.stopping || immediateStopVoice)) {
       stopVoiceInput({ immediate: Boolean(immediateStopVoice), keepEditorDetached: true });
@@ -5361,6 +5677,96 @@ export function createDesktopAnnotatorController({
     return `<button type="button" class="${className}${quotedCls}" data-ag-zh-ui="1" data-action="note-quote-mode" data-note-id="${escapeHtml(note.id)}" data-mode="${eff}" aria-haspopup="listbox" aria-expanded="false" title="${isZh ? '单独设置这条批注的发送方式（默认精简定位）' : 'Per-note send format (Short anchor by default)'}"><span class="ag-mode-label">${label}</span></button>`;
   }
 
+  function closeThemePicker() {
+    const prev = activeThemePicker;
+    activeThemePicker = null;
+    if (prev?.triggerEl) {
+      try {
+        prev.triggerEl.setAttribute?.('aria-expanded', 'false');
+        prev.triggerEl.classList?.remove?.('is-open');
+      } catch {}
+    }
+    const popover = overlayShadow?.querySelector?.('.theme-picker-popover');
+    if (popover) {
+      popover.classList?.remove?.('is-open');
+      popover.innerHTML = '';
+    }
+  }
+
+  function openThemePicker(triggerEl, source) {
+    if (!triggerEl) return;
+    if (activeThemePicker && activeThemePicker.triggerEl === triggerEl) {
+      closeThemePicker();
+      return;
+    }
+    closeNoteModeMenu();
+    closeThemePicker();
+    ensureHostInfrastructure();
+    const popover = overlayShadow?.querySelector?.('.theme-picker-popover');
+    if (!popover) return;
+
+    const isZh = lang === 'zh';
+    const curLabel = getThemeLabel(uiTheme, isZh);
+    const cardsHtml = getThemeMetaList(isZh)
+      .map((item) => {
+        const active = uiTheme === item.id;
+        const title = isZh ? `切换外观：${item.label}` : `Theme: ${item.label}`;
+        const dotBg = THEME_DOT_COLORS[item.id] || THEME_DOT_COLORS.sky;
+        return `<button type="button" class="theme-picker-card is-${item.id}${active ? ' is-active' : ''}" data-action="select-ui-theme" data-ui-theme="${item.id}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}" aria-pressed="${active ? 'true' : 'false'}"><span class="theme-picker-dot is-${item.id}" style="background:${dotBg};" aria-hidden="true"></span><span class="theme-picker-name">${escapeHtml(item.label)}</span></button>`;
+      })
+      .join('');
+
+    popover.setAttribute?.('aria-label', isZh ? '外观主题' : 'Theme');
+    popover.innerHTML = `
+      <div class="theme-picker-head">
+        <span class="theme-picker-title">${isZh ? '外观主题' : 'Theme'}</span>
+        <span class="theme-picker-current">${escapeHtml(curLabel)}</span>
+      </div>
+      <div class="theme-picker-grid">${cardsHtml}</div>
+    `;
+    popover.classList?.add?.('is-open');
+    popover.style.position = 'fixed';
+    popover.style.zIndex = '2147483644';
+
+    const rect = typeof triggerEl.getBoundingClientRect === 'function' ? triggerEl.getBoundingClientRect() : null;
+    const hasRect = Boolean(rect && (rect.width > 0 || rect.height > 0 || rect.top > 0 || rect.left > 0));
+    if (hasRect) {
+      const vw = Number(window?.innerWidth) || 1200;
+      const vh = Number(window?.innerHeight) || 800;
+      const popW = popover.offsetWidth || popover.getBoundingClientRect?.().width || 244;
+      const popH = popover.offsetHeight || popover.getBoundingClientRect?.().height || 104;
+      const rawLeft = Math.round(rect.right - popW);
+      const maxLeft = Math.max(8, vw - popW - 8);
+      const left = Math.max(8, Math.min(maxLeft, rawLeft));
+      const top =
+        vh - rect.bottom < popH + 14
+          ? Math.max(8, Math.round(rect.top - popH - 6))
+          : Math.max(8, Math.round(rect.bottom + 6));
+      popover.style.left = `${left}px`;
+      popover.style.top = `${top}px`;
+    } else {
+      popover.style.left = '16px';
+      popover.style.top = '16px';
+    }
+
+    triggerEl.setAttribute?.('aria-expanded', 'true');
+    triggerEl.classList?.add?.('is-open');
+    activeThemePicker = { triggerEl, source };
+
+    popover.querySelectorAll?.('[data-action="select-ui-theme"]')?.forEach((cardBtn) => {
+      cardBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      cardBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const next = cardBtn.getAttribute('data-ui-theme');
+        if (next) setUiTheme(next, true);
+        closeThemePicker();
+      });
+    });
+  }
+
   function closeNoteModeMenu() {
     const prev = activeNoteModeMenu;
     activeNoteModeMenu = null;
@@ -5386,6 +5792,7 @@ export function createDesktopAnnotatorController({
       closeNoteModeMenu();
       return;
     }
+    closeThemePicker();
     closeNoteModeMenu();
     ensureHostInfrastructure();
     const popover = overlayShadow?.querySelector?.('.note-mode-popover');
@@ -5405,7 +5812,7 @@ export function createDesktopAnnotatorController({
 
     popover.classList?.add?.('is-open');
     popover.style.position = 'fixed';
-    popover.style.zIndex = '2147483642';
+    popover.style.zIndex = '2147483643';
 
     const rect = typeof triggerEl.getBoundingClientRect === 'function' ? triggerEl.getBoundingClientRect() : null;
     const hasRect = Boolean(rect && (rect.width > 0 || rect.height > 0 || rect.top > 0 || rect.left > 0));
@@ -5473,12 +5880,134 @@ export function createDesktopAnnotatorController({
     });
   }
 
+  function isDragEventHittingEditor(e) {
+    if (!editingId || !editorHost || !editorHost.isConnected || !editorHost.classList?.contains?.('is-open')) {
+      return false;
+    }
+    const path = typeof e?.composedPath === 'function' ? e.composedPath() : [];
+    if (path.includes(editorHost) || e?.target === editorHost || editorHost.contains?.(e?.target)) {
+      return true;
+    }
+    const cx = Number(e?.clientX);
+    const cy = Number(e?.clientY);
+    if (Number.isFinite(cx) && Number.isFinite(cy) && (cx !== 0 || cy !== 0)) {
+      const r = editorHost.getBoundingClientRect?.();
+      if (r && r.width > 0 && r.height > 0 && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function dispatchHostDragReset() {
+    try {
+      const ev = typeof Event === 'function' ? new Event('dragend') : { type: 'dragend' };
+      window.dispatchEvent?.(ev);
+    } catch {}
+  }
+
+  function handleEditorAddedFiles(noteId, files) {
+    if (!noteId || !files || files.length === 0) return;
+    const added = addFilesToNote(noteId, files);
+    if (added > 0) {
+      const deleteBtn = editorHost?.querySelector?.('[data-action="delete-note"]');
+      if (deleteBtn) deleteBtn.disabled = false;
+      refreshEditorAttachmentsUI(noteId);
+      renderDock();
+    }
+  }
+
+  function isFileDragEvent(e) {
+    const dt = e?.dataTransfer;
+    if (!dt) return false;
+    try {
+      if (dt.files && dt.files.length > 0) return true;
+    } catch {}
+    try {
+      const types = dt.types;
+      if (types) {
+        if (typeof types.includes === 'function' && types.includes('Files')) return true;
+        if (typeof types.contains === 'function' && types.contains('Files')) return true;
+        if (Array.from(types).includes('Files')) return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  function onWindowDragCapture(e) {
+    if (!enabled || !editingId || !editorHost || !editorHost.classList?.contains?.('is-open')) return;
+    if (!isFileDragEvent(e)) {
+      if (e?.type === 'dragleave' || e?.type === 'drop') {
+        editorHost.classList.remove('is-dragover');
+      }
+      return;
+    }
+    const type = String(e?.type || '');
+    const hit = isDragEventHittingEditor(e);
+    if (!hit) {
+      if (type === 'dragover' || type === 'drop') {
+        editorHost.classList.remove('is-dragover');
+      }
+      return;
+    }
+
+    e.preventDefault?.();
+    e.stopImmediatePropagation?.();
+    e.stopPropagation?.();
+
+    if (type === 'dragenter') {
+      editorHost.classList.add('is-dragover');
+      dispatchHostDragReset();
+    } else if (type === 'dragover') {
+      try {
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      } catch {}
+      const wasOver = editorHost.classList.contains('is-dragover');
+      editorHost.classList.add('is-dragover');
+      if (!wasOver) dispatchHostDragReset();
+    } else if (type === 'dragleave') {
+      if (!e.relatedTarget || !editorHost.contains?.(e.relatedTarget)) {
+        editorHost.classList.remove('is-dragover');
+      }
+    } else if (type === 'drop') {
+      editorHost.classList.remove('is-dragover');
+      if (!handledDropEvents.has(e)) {
+        try {
+          handledDropEvents.add(e);
+        } catch {}
+        const files = e.dataTransfer?.files;
+        if (files && files.length > 0) {
+          handleEditorAddedFiles(editingId, files);
+        }
+      }
+      dispatchHostDragReset();
+    }
+  }
+
+  function attachEditorDragCapture() {
+    if (editorDragCaptureAttached) return;
+    editorDragCaptureAttached = true;
+    for (const evtName of ['dragenter', 'dragover', 'dragleave', 'drop']) {
+      window.addEventListener?.(evtName, onWindowDragCapture, true);
+    }
+  }
+
+  function detachEditorDragCapture() {
+    if (!editorDragCaptureAttached) return;
+    editorDragCaptureAttached = false;
+    for (const evtName of ['dragenter', 'dragover', 'dragleave', 'drop']) {
+      window.removeEventListener?.(evtName, onWindowDragCapture, true);
+    }
+  }
+
   function renderEditorPopover(focusTextarea = false) {
     if (!editorHost || !store) return;
     if (!enabled || !editingId) {
       editorHost.classList.remove('is-open');
       editorHost.classList.remove('is-dragover');
       editorRenderedId = null;
+      detachEditorDragCapture();
+      if (activeThemePicker?.source === 'editor') closeThemePicker();
       clearActiveBlockHighlight();
       return;
     }
@@ -5489,6 +6018,7 @@ export function createDesktopAnnotatorController({
       return;
     }
 
+    attachEditorDragCapture();
     editorAnchorBlockKey = note.blockKey;
     clearActiveBlockHighlight();
     const blockEl = blockKeyToEl.get(note.blockKey);
@@ -5513,7 +6043,7 @@ export function createDesktopAnnotatorController({
       const hasContent =
         note.comment.trim().length > 0 || (Array.isArray(note.attachmentNames) && note.attachmentNames.length > 0);
       if (deleteBtn) deleteBtn.disabled = !hasContent;
-      syncThemeSwatchButtons(editorHost);
+      syncThemeTriggerButtons(editorHost);
       if (focusTextarea) {
         const ta = editorHost.querySelector('.ag-annot-pop-ta');
         try {
@@ -5546,7 +6076,7 @@ export function createDesktopAnnotatorController({
       <div class="ag-annot-pop-head">
         <span class="ag-annot-pop-title">${escapeHtml(titleText)}</span>
         <div class="ag-annot-pop-head-right">
-          ${renderThemeSwatchesHtml(isZh, 'editor')}
+          ${renderThemeTriggerHtml(isZh, 'editor')}
           <button type="button" class="ag-annot-pop-close" data-action="close-editor" title="${isZh ? '关闭批注框' : 'Close'}">✕</button>
         </div>
       </div>
@@ -5609,14 +6139,17 @@ export function createDesktopAnnotatorController({
     const fileInput = editorHost.querySelector('.ag-annot-file-input');
     const modeSelect = editorHost.querySelector('[data-action="note-quote-mode"]');
 
-    editorHost.querySelectorAll('[data-action="select-ui-theme"]').forEach((btn) => {
-      btn.addEventListener('mousedown', (e) => e.preventDefault());
-      btn.addEventListener('click', (e) => {
+    const themeTriggerBtn = editorHost.querySelector('[data-action="toggle-theme-picker"]');
+    if (themeTriggerBtn) {
+      themeTriggerBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
         e.stopPropagation();
-        const next = btn.getAttribute('data-ui-theme');
-        if (next) setUiTheme(next, true);
       });
-    });
+      themeTriggerBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openThemePicker(themeTriggerBtn, 'editor');
+      });
+    }
 
     if (voiceBtn) {
       voiceBtn.addEventListener('mousedown', (e) => e.preventDefault());
@@ -5642,34 +6175,38 @@ export function createDesktopAnnotatorController({
       });
     }
 
-    const handleAddedFiles = (files) => {
-      if (!files || files.length === 0) return;
-      const added = addFilesToNote(noteId, files);
-      if (added > 0) {
-        if (deleteBtn) deleteBtn.disabled = false;
-        refreshEditorAttachmentsUI(noteId);
-        renderDock();
-      }
-    };
+    const handleAddedFiles = (files) => handleEditorAddedFiles(noteId, files);
 
-    // 支持直接拖拽图片/常规文件到批注弹窗上传
+    // 兜底：支持直接拖拽图片/常规文件到批注弹窗上传（主路径由 window 捕获阶段监听先消费并清零宿主遮罩）
     editorHost.ondragover = (e) => {
+      if (!isFileDragEvent(e)) return;
       e.preventDefault();
       e.stopPropagation();
       editorHost.classList.add('is-dragover');
     };
     editorHost.ondragleave = (e) => {
+      if (!isFileDragEvent(e) && !editorHost.classList.contains('is-dragover')) return;
       e.stopPropagation();
       if (!editorHost.contains?.(e.relatedTarget)) {
         editorHost.classList.remove('is-dragover');
       }
     };
     editorHost.ondrop = (e) => {
+      if (!isFileDragEvent(e)) {
+        editorHost.classList.remove('is-dragover');
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       editorHost.classList.remove('is-dragover');
-      const files = e.dataTransfer?.files;
-      if (files && files.length > 0) handleAddedFiles(files);
+      if (!handledDropEvents.has(e)) {
+        try {
+          handledDropEvents.add(e);
+        } catch {}
+        const files = e.dataTransfer?.files;
+        if (files && files.length > 0) handleAddedFiles(files);
+      }
+      dispatchHostDragReset();
     };
 
     if (pickBtn && fileInput) {
@@ -5704,6 +6241,8 @@ export function createDesktopAnnotatorController({
           stopVoiceInput({ immediate: true, keepEditorDetached: true });
         }
         clearEditUndoTimer(noteId);
+        closeThemePicker();
+        detachEditorDragCapture();
         editingId = null;
         editorRenderedId = null;
         editorAnchorBlockKey = null;
@@ -5796,6 +6335,10 @@ export function createDesktopAnnotatorController({
           renderAll();
         } else if (e.key === 'Escape') {
           e.preventDefault();
+          if (activeThemePicker) {
+            closeThemePicker();
+            return;
+          }
           if (activeNoteModeMenu) {
             closeNoteModeMenu();
             return;
@@ -6167,12 +6710,30 @@ export function createDesktopAnnotatorController({
       dockWrap.classList.remove('is-open');
       return;
     }
-    const paneRect = getChatPaneRect();
+    const paneEl = findChatPaneElement();
+    const paneRect = getChatPaneRect(paneEl);
+    let panePadRight = 0;
+    if (paneEl && paneEl.isConnected) {
+      let computedPadRightStr = '';
+      try {
+        const cs = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(paneEl) : null;
+        computedPadRightStr = cs?.paddingRight ?? '';
+        const parsed = Number.parseFloat(computedPadRightStr);
+        if (Number.isFinite(parsed) && parsed > 0) panePadRight = parsed;
+      } catch {}
+      if (!computedPadRightStr && paneEl.getAttribute?.('data-ag-annot-pane-shifted') === '1') {
+        const reserve = Number.parseFloat(paneEl.style?.getPropertyValue?.('--ag-annot-reserve'));
+        if (Number.isFinite(reserve) && reserve > 0) panePadRight = reserve;
+      }
+    }
+    const availLeft = paneRect.left + 8;
+    const availRight = Math.max(availLeft + 240, paneRect.right - panePadRight - 8);
+    const availWidth = Math.max(240, availRight - availLeft);
     const rect = composer.getBoundingClientRect();
-    const maxWidth = Math.max(240, paneRect.width - 20);
-    const width = Math.min(Math.max(280, rect.width), maxWidth);
-    const maxLeft = Math.max(paneRect.left + 8, paneRect.right - width - 8);
-    const left = Math.max(paneRect.left + 8, Math.min(maxLeft, rect.left));
+    const composerWidth = Number.isFinite(rect?.width) && rect.width > 0 ? rect.width : 280;
+    const width = Math.min(Math.max(240, composerWidth), availWidth);
+    const maxLeft = Math.max(availLeft, availRight - width);
+    const left = Math.max(availLeft, Math.min(maxLeft, rect.left));
     const bottom = Math.max(12, window.innerHeight - rect.top + 8);
     dockWrap.style.left = `${Math.round(left)}px`;
     dockWrap.style.width = `${Math.round(width)}px`;
@@ -6478,7 +7039,13 @@ export function createDesktopAnnotatorController({
     } else {
       const rawDraft = readComposerDraftText(inputEl);
       if (postVoiceGuard && isVoiceSessionInOriginContext(postVoiceGuard)) {
-        effectiveMainDraft = String(postVoiceGuard.origMainDraft || '').trim();
+        if (isHostNativeVoiceReactivated()) {
+          clearPostVoiceGuard();
+          lastCleanVoiceBaseline = null;
+          effectiveMainDraft = rawDraft;
+        } else {
+          effectiveMainDraft = String(postVoiceGuard.origMainDraft || '').trim();
+        }
       } else if (
         isVoiceBaselineValidForContext(lastCleanVoiceBaseline, inputEl) &&
         lastCleanVoiceBaseline.lastDictatedText &&
@@ -6592,7 +7159,7 @@ export function createDesktopAnnotatorController({
           <div class="panel-head">
             <span>${isZh ? `本轮批注便签（${ready.length} 条 · 可逐条单独改发送方式）` : `Session Notes (${ready.length})`}</span>
             <div class="panel-head-right">
-              ${renderThemeSwatchesHtml(isZh, 'panel')}
+              ${renderThemeTriggerHtml(isZh, 'panel')}
               <button type="button" class="mini-btn" data-action="close-panel">${isZh ? '收起' : 'Hide'}</button>
             </div>
           </div>
@@ -6697,17 +7264,21 @@ export function createDesktopAnnotatorController({
 
     panelCard.querySelector('[data-action="close-panel"]')?.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (activeThemePicker?.source === 'panel') closeThemePicker();
       panelOpen = false;
       renderDock();
     });
-    panelCard.querySelectorAll('[data-action="select-ui-theme"]').forEach((btn) => {
-      btn.addEventListener('mousedown', (e) => e.preventDefault());
-      btn.addEventListener('click', (e) => {
+    const panelThemeBtn = panelCard.querySelector('[data-action="toggle-theme-picker"]');
+    if (panelThemeBtn) {
+      panelThemeBtn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
         e.stopPropagation();
-        const next = btn.getAttribute('data-ui-theme');
-        if (next) setUiTheme(next, true);
       });
-    });
+      panelThemeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openThemePicker(panelThemeBtn, 'panel');
+      });
+    }
     panelCard.querySelectorAll('[data-action="locate-note"]').forEach((btn) => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -6819,19 +7390,24 @@ export function createDesktopAnnotatorController({
     if (voiceSession && voiceSession.mode === 'native' && isVoiceSessionInOriginContext(voiceSession)) {
       preservedExtraText = String(voiceSession.origMainDraft || '').trim();
     } else if (postVoiceGuard && isVoiceSessionInOriginContext(postVoiceGuard)) {
-      const curMain = readComposerDraftText(preInputEl);
-      const baseDraft = String(postVoiceGuard.origMainDraft || '').trim();
-      if (curMain && curMain !== baseDraft) {
-        const lateDelta = extractVoiceDelta(postVoiceGuard.origMainDraft, curMain);
-        if (lateDelta) {
-          applyVoiceTextToNote(postVoiceGuard.noteId, lateDelta, {
-            recordUndo: !postVoiceGuard.recordedUndo,
-            sessionRef: postVoiceGuard,
-          });
-          postVoiceGuard.recordedUndo = true;
+      if (isHostNativeVoiceReactivated()) {
+        clearPostVoiceGuard();
+        lastCleanVoiceBaseline = null;
+      } else {
+        const curMain = readComposerDraftText(preInputEl);
+        const baseDraft = String(postVoiceGuard.origMainDraft || '').trim();
+        if (curMain && curMain !== baseDraft) {
+          const lateDelta = extractVoiceDelta(postVoiceGuard.origMainDraft, curMain);
+          if (lateDelta) {
+            applyVoiceTextToNote(postVoiceGuard.noteId, lateDelta, {
+              recordUndo: !postVoiceGuard.recordedUndo,
+              sessionRef: postVoiceGuard,
+            });
+            postVoiceGuard.recordedUndo = true;
+          }
         }
+        preservedExtraText = baseDraft;
       }
-      preservedExtraText = baseDraft;
     } else if (
       isVoiceBaselineValidForContext(lastCleanVoiceBaseline, preInputEl) &&
       lastCleanVoiceBaseline.lastDictatedText &&
@@ -7396,6 +7972,15 @@ export function createDesktopAnnotatorController({
   function onDocPointerDown(e) {
     if (!enabled || !store) return;
     const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+    if (activeThemePicker) {
+      const themePop = overlayShadow?.querySelector?.('.theme-picker-popover');
+      const trig = activeThemePicker.triggerEl;
+      const hitPopover = Boolean(themePop && (path.includes(themePop) || e.target === themePop || themePop.contains?.(e.target)));
+      const hitTrigger = Boolean(trig && (path.includes(trig) || e.target === trig || trig.contains?.(e.target)));
+      if (!hitPopover && !hitTrigger) {
+        closeThemePicker();
+      }
+    }
     if (activeNoteModeMenu) {
       const popover = overlayShadow?.querySelector?.('.note-mode-popover');
       const trig = activeNoteModeMenu.triggerEl;
@@ -7424,10 +8009,18 @@ export function createDesktopAnnotatorController({
       !e.target?.closest?.(`[${SLOT_ATTR}="1"]`);
 
     if (isPrimaryBtn && outsideOwnUi) {
-      // 用户主动点击到底部主输入框里准备自己打字时，立刻解除语音后守卫并清空基准，绝不干扰用户手打草稿
+      // 用户主动点击到底部主输入框或原生录音按钮时，立刻解除语音后守卫并清空基准，绝不干扰手打草稿或新开的原生听写
       if (!voiceSession && (lastCleanVoiceBaseline || postVoiceGuard)) {
         const mainInput = findComposerEditableInput();
-        if (mainInput && (e.target === mainInput || mainInput.contains?.(e.target) || path.includes(mainInput))) {
+        const nativeVoiceBtn = findNativeVoiceButton();
+        const hitMain = Boolean(
+          mainInput && (e.target === mainInput || mainInput.contains?.(e.target) || path.includes(mainInput))
+        );
+        const hitNativeVoice = Boolean(
+          nativeVoiceBtn &&
+            (e.target === nativeVoiceBtn || nativeVoiceBtn.contains?.(e.target) || path.includes(nativeVoiceBtn))
+        );
+        if (hitMain || hitNativeVoice) {
           clearPostVoiceGuard();
           lastCleanVoiceBaseline = null;
         }
@@ -7474,6 +8067,12 @@ export function createDesktopAnnotatorController({
 
   function onDocKeyDown(e) {
     if (!enabled || !store || sendingLock) return;
+    if (e.key === 'Escape' && activeThemePicker) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeThemePicker();
+      return;
+    }
     if (e.key === 'Escape' && activeNoteModeMenu) {
       e.preventDefault();
       e.stopPropagation();
@@ -7494,6 +8093,9 @@ export function createDesktopAnnotatorController({
         clearHoveredBlock();
         return;
       }
+    }
+    if (e.key === 'Tab') {
+      lastUserTabAt = Date.now();
     }
     const inputEl = findComposerEditableInput();
     if (inputEl && (e.target === inputEl || inputEl.contains?.(e.target))) {
@@ -7526,12 +8128,26 @@ export function createDesktopAnnotatorController({
     }
   }
 
+  function onDocFocusIn(e) {
+    if (!enabled || sendingLock || internalComposerMutating || voiceSession) return;
+    if (!postVoiceGuard && !lastCleanVoiceBaseline) return;
+    if (Date.now() - lastUserTabAt > 300) return;
+    const inputEl = findComposerEditableInput();
+    if (!inputEl) return;
+    const target = e?.target;
+    if (target === inputEl || inputEl.contains?.(target)) {
+      clearPostVoiceGuard();
+      lastCleanVoiceBaseline = null;
+    }
+  }
+
   function onWindowFocus() {
     lastWindowFocusAt = Date.now();
   }
 
   function onViewportChange() {
     if (!enabled) return;
+    if (activeThemePicker) closeThemePicker();
     if (hoveredBlockEl) positionHoverButtonForBlock(hoveredBlockEl);
     if (editingId) positionEditorPopover();
     syncAllCompositeHighlights();
@@ -7569,6 +8185,8 @@ export function createDesktopAnnotatorController({
       if (editingId) {
         finishCurrentEditing({ immediateStopVoice: true });
       }
+      closeThemePicker();
+      detachEditorDragCapture();
       cancelBulkUndoWindow();
       pruneOldConversationAttachments(convId);
       lastConvId = convId;
@@ -7674,7 +8292,10 @@ export function createDesktopAnnotatorController({
     document.addEventListener('pointerdown', onDocPointerDown, true);
     document.addEventListener('keydown', onDocKeyDown, true);
     document.addEventListener('beforeinput', onDocMainUserInput, true);
+    document.addEventListener('input', onDocMainUserInput, true);
+    document.addEventListener('compositionstart', onDocMainUserInput, true);
     document.addEventListener('paste', onDocMainUserInput, true);
+    document.addEventListener('focusin', onDocFocusIn, true);
     window.addEventListener('resize', onViewportChange);
     window.addEventListener('scroll', onViewportChange, true);
     window.addEventListener('storage', onStorageUpdate);
@@ -7724,6 +8345,7 @@ export function createDesktopAnnotatorController({
   function setLang(nextLang) {
     if (nextLang !== 'zh' && nextLang !== 'en') return;
     if (nextLang === lang) return;
+    closeThemePicker();
     lang = nextLang;
     editorRenderedId = null;
     renderAll();
@@ -7731,7 +8353,9 @@ export function createDesktopAnnotatorController({
 
   function cleanup() {
     mounted = false;
+    closeThemePicker();
     closeNoteModeMenu();
+    detachEditorDragCapture();
     pendingBlockClickDown = null;
     clearPostVoiceGuard();
     lastCleanVoiceBaseline = null;
@@ -7788,7 +8412,10 @@ export function createDesktopAnnotatorController({
     document.removeEventListener('pointerdown', onDocPointerDown, true);
     document.removeEventListener('keydown', onDocKeyDown, true);
     document.removeEventListener('beforeinput', onDocMainUserInput, true);
+    document.removeEventListener('input', onDocMainUserInput, true);
+    document.removeEventListener('compositionstart', onDocMainUserInput, true);
     document.removeEventListener('paste', onDocMainUserInput, true);
+    document.removeEventListener('focusin', onDocFocusIn, true);
     window.removeEventListener('resize', onViewportChange);
     window.removeEventListener('scroll', onViewportChange, true);
     window.removeEventListener('storage', onStorageUpdate);

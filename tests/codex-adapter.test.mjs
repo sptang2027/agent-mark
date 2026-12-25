@@ -487,7 +487,20 @@ function createCodexDomSandbox({
           .join('\n');
       },
       set innerHTML(v) {
-        this._innerHTML = String(v ?? '');
+        const html = String(v ?? '');
+        this._innerHTML = html;
+        if (html.includes('class="ag-annot-pop-ta"')) {
+          childNodes.length = 0;
+          const ta = createEl('textarea');
+          ta.className = 'ag-annot-pop-ta';
+          const voiceBtn = createEl('button');
+          voiceBtn.setAttribute('data-action', 'voice-note');
+          const closeBtn = createEl('button');
+          closeBtn.setAttribute('data-action', 'close-editor');
+          this.appendChild(ta);
+          this.appendChild(voiceBtn);
+          this.appendChild(closeBtn);
+        }
       },
       get innerHTML() {
         return this._innerHTML || '';
@@ -619,6 +632,7 @@ function createCodexDomSandbox({
           '.panel-card': createEl('div'),
           '.dock-bar': createEl('div'),
           '.note-mode-popover': createEl('div'),
+          '.theme-picker-popover': createEl('div'),
           '.slot-root': createEl('div'),
           '.sb-root': createEl('div'),
         };
@@ -1303,6 +1317,243 @@ test('Codex send button detection prefers explicit send semantics over earlier g
 
     assert.equal(genericClicks, 0, 'must not click earlier generic submit button');
     assert.ok(env.getSubmittedText()?.includes('命中真正发送按钮'));
+  } finally {
+    env.win.__agentMarkCleanup?.();
+    for (const id of env.timers) clearInterval(id);
+  }
+});
+
+test('Codex Bug 4 & 6 回归：跳过不可见幽灵 <main> 命中可见 [data-mcp-app-scroll-host="true"]、读取活跃侧边栏会话 ID、匹配 [data-dictation-button] 排除语音聊天', () => {
+  const built = buildArtifacts();
+  const noUrlLoc = { protocol: 'app:', hostname: '-', port: '', pathname: '/index.html', search: '?restoreLastRoute=1', hash: '' };
+  const env = createCodexDomSandbox({ location: noUrlLoc, transcriptKey: 'turn-0' });
+  try {
+    // 1) 在真实可见对话前插入一个隐藏的幽灵 <main>（位于 .invisible .pointer-events-none 内）
+    const ghostWrap = env.document.createElement('div');
+    ghostWrap.className = 'invisible pointer-events-none';
+    const ghostMain = env.document.createElement('main');
+    ghostMain.setAttribute('data-thread-id', 'thr_ghost_should_ignore');
+    ghostWrap.appendChild(ghostMain);
+    env.document.body.insertBefore(ghostWrap, env.main);
+
+    // 2) 给真实对话包裹可见的 [data-mcp-app-scroll-host="true"]（宽 1024）
+    const scrollHost = env.document.createElement('div');
+    scrollHost.setAttribute('data-mcp-app-scroll-host', 'true');
+    scrollHost.getBoundingClientRect = () => ({ left: 260, right: 1284, top: 0, bottom: 800, width: 1024, height: 800 });
+    env.main.appendChild(scrollHost);
+    scrollHost.appendChild(env.turn);
+    env.assistantP1.getBoundingClientRect = () => ({ left: 320, right: 980, top: 180, bottom: 220, width: 660, height: 40 });
+
+    // 3) 添加可见活跃侧边栏会话项（验证剥离 local: 前缀）
+    const sidebar = env.document.createElement('aside');
+    const activeThreadRow = env.document.createElement('div');
+    activeThreadRow.setAttribute('data-app-action-sidebar-thread-active', 'true');
+    activeThreadRow.setAttribute('data-app-action-sidebar-thread-id', 'local:thr_active_sidebar_42');
+    activeThreadRow.getBoundingClientRect = () => ({ left: 0, right: 240, top: 80, bottom: 112, width: 240, height: 32 });
+    sidebar.appendChild(activeThreadRow);
+    env.document.body.insertBefore(sidebar, ghostWrap);
+
+    // 4) 添加 [data-composer-footer-responsive]，包含「开启语音聊天」与真正听写按钮 [data-dictation-button="idle"]
+    const responsiveFooter = env.document.createElement('div');
+    responsiveFooter.setAttribute('data-composer-footer-responsive', 'true');
+    responsiveFooter.getBoundingClientRect = () => ({ left: 320, right: 960, top: 720, bottom: 760, width: 640, height: 40 });
+
+    const voiceChatBtn = env.document.createElement('button');
+    voiceChatBtn.setAttribute('data-composer-voice-start', 'true');
+    voiceChatBtn.setAttribute('data-dictation-button', 'idle');
+    voiceChatBtn.getBoundingClientRect = () => ({ left: 860, top: 725, right: 890, bottom: 755, width: 30, height: 30 });
+    let voiceChatClicks = 0;
+    voiceChatBtn.addEventListener('click', () => {
+      voiceChatClicks += 1;
+    });
+
+    const dictationBtn = env.document.createElement('button');
+    dictationBtn.setAttribute('data-dictation-button', 'idle');
+    dictationBtn.getBoundingClientRect = () => ({ left: 900, top: 725, right: 930, bottom: 755, width: 30, height: 30 });
+    let dictationClicks = 0;
+    let isDictating = false;
+    let stopDictationCalls = 0;
+    dictationBtn.__reactFiber$cx = {
+      memoizedProps: {
+        get isDictating() {
+          return isDictating;
+        },
+        isStarting: false,
+        stopDictation: () => {
+          stopDictationCalls += 1;
+          isDictating = false;
+          dictationBtn.setAttribute('data-dictation-button', 'idle');
+        },
+      },
+      return: null,
+    };
+    dictationBtn.addEventListener('click', () => {
+      dictationClicks += 1;
+      isDictating = !isDictating;
+      dictationBtn.setAttribute('data-dictation-button', isDictating ? 'recording' : 'idle');
+    });
+
+    responsiveFooter.appendChild(voiceChatBtn);
+    responsiveFooter.appendChild(dictationBtn);
+    env.footer.parentElement.appendChild(responsiveFooter);
+
+    // 运行 Codex overlay 并验证：
+    vm.runInNewContext(built.codexOverlay, env.sandbox);
+
+    // 验证会话 ID 跳过了幽灵 <main> 的 thr_ghost_should_ignore 并准确读取了剥离 local: 后的侧边栏活跃线程 ID
+    assert.equal(env.win.__agentMarkGetState().conversationId, 'codex:thr_active_sidebar_42');
+
+    // 单击段落打开右侧批注框，验证让位属性打在可见的 [data-mcp-app-scroll-host="true"] 上而非幽灵 <main>
+    env.document.dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      clientX: 360,
+      clientY: 195,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    env.document.dispatchEvent({
+      type: 'click',
+      button: 0,
+      clientX: 360,
+      clientY: 195,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+
+    assert.equal(ghostMain.getAttribute('data-ag-annot-pane-shifted'), null, '绝不可将右侧留白打在隐藏幽灵 <main> 上');
+    assert.equal(scrollHost.getAttribute('data-ag-annot-pane-shifted'), '1', '应将右侧留白打在可见 [data-mcp-app-scroll-host="true"] 上');
+    assert.equal(scrollHost.style.getPropertyValue('--ag-annot-reserve'), '364px');
+
+    // 点击批注框内麦克风按钮，验证真实排除 [data-composer-voice-start] 并命中 [data-dictation-button]
+    const editorHost = env.document.body.querySelector('[data-ag-annot-editor="1"]');
+    const editorVoiceBtn = editorHost.querySelector('[data-action="voice-note"]');
+    assert.ok(editorVoiceBtn, 'editorHost 内应存在 [data-action="voice-note"]');
+
+    editorVoiceBtn.click();
+    assert.equal(voiceChatClicks, 0, '绝不可误点 [data-composer-voice-start] 开启语音聊天');
+    assert.equal(dictationClicks, 1, '点击批注框麦克风应真实唤醒 Codex 原生 [data-dictation-button]');
+    assert.equal(dictationBtn.getAttribute('data-dictation-button'), 'recording');
+    assert.equal(editorVoiceBtn.classList.contains('is-recording'), true, '批注框麦克风应进入稳定录音态而非立刻关闭');
+
+    // 卸载清理时通过 Fiber stopDictation 干净中止录音
+    env.win.__agentMarkCleanup?.();
+    assert.equal(stopDictationCalls, 1, 'immediate 停止/清理时应调用 Fiber stopDictation 干净结束录音');
+    assert.equal(dictationBtn.getAttribute('data-dictation-button'), 'idle');
+  } finally {
+    env.win.__agentMarkCleanup?.();
+    for (const id of env.timers) clearInterval(id);
+  }
+});
+
+test('Blocker 1 回归：Codex resolveConversationId 向上检查可见祖先直到外层可见 <main> 显式线程 ID，同首问不碰撞且排除侧栏/幽灵', () => {
+  const built = buildArtifacts();
+  const noUrlLoc = { protocol: 'app:', hostname: '-', port: '', pathname: '/index.html', search: '?restoreLastRoute=1', hash: '' };
+
+  const buildScopedEnv = ({ mainThreadId = '', wrapperSessionId = '' }) => {
+    const env = createCodexDomSandbox({ location: noUrlLoc, transcriptKey: 'turn-0' });
+    // 同首问文本，若漏读外层 <main> 显式 ID 会碰撞成相同 dom_ 哈希
+    env.userP.textContent = '帮我检查一下今天的部署脚本是否有风险';
+
+    // 侧栏与幽灵 <main> 干扰项必须被排除
+    const sidebar = env.document.createElement('aside');
+    const sbNode = env.document.createElement('div');
+    sbNode.setAttribute('data-thread-id', 'thr_sidebar_should_ignore');
+    sidebar.appendChild(sbNode);
+    env.document.body.insertBefore(sidebar, env.main);
+
+    const ghostWrap = env.document.createElement('div');
+    ghostWrap.className = 'invisible pointer-events-none';
+    const ghostMain = env.document.createElement('main');
+    ghostMain.setAttribute('data-thread-id', 'thr_ghost_should_ignore');
+    ghostWrap.appendChild(ghostMain);
+    env.document.body.insertBefore(ghostWrap, env.main);
+
+    if (mainThreadId) env.main.setAttribute('data-thread-id', mainThreadId);
+
+    const midWrap = env.document.createElement('div');
+    if (wrapperSessionId) midWrap.setAttribute('data-session-id', wrapperSessionId);
+    const scrollHost = env.document.createElement('div');
+    scrollHost.setAttribute('data-mcp-app-scroll-host', 'true');
+    scrollHost.getBoundingClientRect = () => ({ left: 260, right: 1240, top: 0, bottom: 800, width: 980, height: 800 });
+
+    env.main.appendChild(midWrap);
+    midWrap.appendChild(scrollHost);
+    scrollHost.appendChild(env.turn);
+    return env;
+  };
+
+  const envA = buildScopedEnv({ mainThreadId: 'thr_outer_main_A' });
+  const envB = buildScopedEnv({ mainThreadId: 'thr_outer_main_B' });
+  const envC = buildScopedEnv({ wrapperSessionId: 'sess_mid_wrapper_C' });
+  try {
+    vm.runInNewContext(built.codexOverlay, envA.sandbox);
+    vm.runInNewContext(built.codexOverlay, envB.sandbox);
+    vm.runInNewContext(built.codexOverlay, envC.sandbox);
+
+    const idA = envA.win.__agentMarkGetState().conversationId;
+    const idB = envB.win.__agentMarkGetState().conversationId;
+    const idC = envC.win.__agentMarkGetState().conversationId;
+
+    assert.equal(idA, 'codex:thr_outer_main_A', '应从滚动容器向上命中外层可见 <main> 的 data-thread-id');
+    assert.equal(idB, 'codex:thr_outer_main_B', '同首问不同 <main> 线程 ID 绝不可碰撞');
+    assert.notEqual(idA, idB);
+    assert.equal(idC, 'codex:sess_mid_wrapper_C', '应向上命中可见祖先容器上的 data-session-id');
+  } finally {
+    envA.win.__agentMarkCleanup?.();
+    envB.win.__agentMarkCleanup?.();
+    envC.win.__agentMarkCleanup?.();
+    for (const id of envA.timers) clearInterval(id);
+    for (const id of envB.timers) clearInterval(id);
+    for (const id of envC.timers) clearInterval(id);
+  }
+});
+
+test('Codex 复审回归：侧栏高亮滞后于主对话切换时，主容器唯一 data-transcript-key 优先于侧栏 ID，不跨会话误发', async () => {
+  const built = buildArtifacts();
+  const noUrlLoc = { protocol: 'app:', hostname: '-', port: '', pathname: '/index.html', search: '?restoreLastRoute=1', hash: '' };
+  const env = createCodexDomSandbox({ location: noUrlLoc, transcriptKey: 'tk-alpha-1', initialDraft: 'B draft' });
+  try {
+    const side = env.document.createElement('aside');
+    const row = env.document.createElement('div');
+    row.setAttribute('data-app-action-sidebar-thread-active', 'true');
+    row.setAttribute('data-app-action-sidebar-thread-id', 'local:thread_A_stale');
+    side.appendChild(row);
+    env.document.body.insertBefore(side, env.main);
+
+    vm.runInNewContext(built.codexOverlay, env.sandbox);
+    assert.equal(env.win.__agentMarkGetState().conversationId, 'codex:tk_tk-alpha-1');
+
+    env.win.__agentMarkBridge.addExternalNote({
+      quote: env.assistantP1.textContent,
+      comment: 'A only',
+    });
+
+    // 主对话已切到 B（唯一 data-transcript-key 变化），但侧栏仍滞后标记着 thread_A_stale
+    env.turn.setAttribute('data-transcript-key', 'tk-beta-2');
+    env.userP.textContent = 'B opening';
+    env.assistantP1.textContent = 'B reply';
+
+    env.document.dispatchEvent({
+      type: 'keydown',
+      key: 'Enter',
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      isComposing: false,
+      target: env.proseMirror,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(env.win.__agentMarkGetState().conversationId, 'codex:tk_tk-beta-2');
+    assert.equal(env.getSubmittedText(), null, '切到 B 后绝不可把 A 的批注合并发送到 B');
   } finally {
     env.win.__agentMarkCleanup?.();
     for (const id of env.timers) clearInterval(id);

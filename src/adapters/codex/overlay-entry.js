@@ -179,14 +179,51 @@
 
   function findActiveConversationScope() {
     try {
-      const main = document.querySelector?.('main, [role="main"]');
-      if (main && !isInSidebarOrOwnUi(main)) return main;
       const pane = findCodexChatPaneElement();
       if (pane && !isInSidebarOrOwnUi(pane)) return pane;
+      const mainSurface = document.querySelectorAll?.('main[data-app-shell-main-surface]') || [];
+      for (const el of mainSurface) {
+        if (el && !isInSidebarOrOwnUi(el) && isCodexPaneVisible(el)) return el;
+      }
+      const mains = document.querySelectorAll?.('main, [role="main"]') || [];
+      for (const el of mains) {
+        if (el && !isInSidebarOrOwnUi(el) && isCodexPaneVisible(el)) return el;
+      }
       const transcript = document.querySelector?.(CODEX_TRANSCRIPT_SELECTOR);
       if (transcript && !isInSidebarOrOwnUi(transcript)) return transcript.parentElement || transcript;
     } catch {}
     return null;
+  }
+
+  function findActiveSidebarThreadId() {
+    try {
+      const nodes = document.querySelectorAll?.('[data-app-action-sidebar-thread-active="true"]') || [];
+      for (const el of nodes) {
+        if (!el || el.closest?.(CODEX_OWN_UI_SELECTOR)) continue;
+        if (!isCodexPaneVisible(el)) continue;
+        const candidates = [
+          el.getAttribute?.('data-sidebar-archive-thread-id'),
+          el.getAttribute?.('data-app-action-sidebar-thread-id'),
+        ];
+        try {
+          const innerArchive = el.querySelector?.('[data-sidebar-archive-thread-id]');
+          if (innerArchive) candidates.push(innerArchive.getAttribute?.('data-sidebar-archive-thread-id'));
+          const innerAction = el.querySelector?.('[data-app-action-sidebar-thread-id]');
+          if (innerAction) candidates.push(innerAction.getAttribute?.('data-app-action-sidebar-thread-id'));
+          const wrapArchive = el.closest?.('[data-sidebar-archive-thread-id]');
+          if (wrapArchive) candidates.push(wrapArchive.getAttribute?.('data-sidebar-archive-thread-id'));
+          const wrapAction = el.closest?.('[data-app-action-sidebar-thread-id]');
+          if (wrapAction) candidates.push(wrapAction.getAttribute?.('data-app-action-sidebar-thread-id'));
+        } catch {}
+        for (const raw of candidates) {
+          if (!raw) continue;
+          const stripped = String(raw).trim().replace(/^local:/i, '');
+          const safe = sanitizeThreadId(stripped);
+          if (safe) return safe;
+        }
+      }
+    } catch {}
+    return '';
   }
 
   function sanitizeThreadId(raw) {
@@ -213,18 +250,53 @@
     return false;
   }
 
+  function collectVisibleAncestorsToOuterMain(scope) {
+    const ancestors = [];
+    if (!scope) return ancestors;
+    const chain = [];
+    let cur = scope.parentElement;
+    let outerMainIdx = -1;
+    for (let depth = 0; depth < 24 && cur && cur !== document.body && cur !== document.documentElement; depth += 1) {
+      chain.push(cur);
+      if (
+        (cur.tagName === 'MAIN' || cur.getAttribute?.('role') === 'main') &&
+        !isInSidebarOrOwnUi(cur) &&
+        isCodexPaneVisible(cur)
+      ) {
+        outerMainIdx = chain.length - 1;
+      }
+      cur = cur.parentElement;
+    }
+    if (outerMainIdx < 0) return ancestors;
+    for (let i = 0; i <= outerMainIdx; i += 1) {
+      const el = chain[i];
+      if (!el || isInSidebarOrOwnUi(el) || !isCodexPaneVisible(el)) continue;
+      ancestors.push(el);
+    }
+    return ancestors;
+  }
+
   function findExplicitConversationAttr(attrNames, scope) {
     if (!scope) return '';
     try {
-      for (const attr of attrNames) {
-        if (!isInSidebarOrOwnUi(scope)) {
+      if (!isInSidebarOrOwnUi(scope) && isCodexPaneVisible(scope)) {
+        for (const attr of attrNames) {
           const ownVal = sanitizeThreadId(scope.getAttribute?.(attr));
           if (ownVal) return ownVal;
         }
+      }
+      for (const attr of attrNames) {
         const nodes = scope.querySelectorAll?.(`[${attr}]`) || [];
         for (const el of nodes) {
-          if (!el || isInSidebarOrOwnUi(el)) continue;
+          if (!el || isInSidebarOrOwnUi(el) || !isCodexPaneVisible(el)) continue;
           const safe = sanitizeThreadId(el.getAttribute?.(attr));
+          if (safe) return safe;
+        }
+      }
+      const visibleAncestors = collectVisibleAncestorsToOuterMain(scope);
+      for (const anc of visibleAncestors) {
+        for (const attr of attrNames) {
+          const safe = sanitizeThreadId(anc.getAttribute?.(attr));
           if (safe) return safe;
         }
       }
@@ -323,7 +395,13 @@
           }
         }
       } catch {}
+    }
 
+    // 2.5. Prefer visible active sidebar thread marker only when active scope carries neither explicit thread ID nor unique transcript/turn keys
+    const activeSidebarId = findActiveSidebarThreadId();
+    if (activeSidebarId) return `codex:${activeSidebarId}`;
+
+    if (activeScope) {
       // 3. Fallback to non-generic page title + first immutable user message (never streaming assistant output)
       const pageTitle = getNonGenericDocumentTitle();
       let stableSeed = '';
@@ -394,6 +472,29 @@
     } catch {
       return true;
     }
+  }
+
+  function isCodexPaneVisible(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.closest?.('.invisible, .pointer-events-none, [hidden], [aria-hidden="true"]')) return false;
+    try {
+      if (typeof window.getComputedStyle === 'function') {
+        let cur = el;
+        for (let d = 0; d < 12 && cur && cur !== document.body && cur !== document.documentElement; d += 1) {
+          const cs = window.getComputedStyle(cur);
+          if (
+            cs?.display === 'none' ||
+            cs?.visibility === 'hidden' ||
+            cs?.pointerEvents === 'none' ||
+            cs?.opacity === '0'
+          ) {
+            return false;
+          }
+          cur = cur.parentElement;
+        }
+      }
+    } catch {}
+    return isElVisible(el);
   }
 
   function isOwnUiOrUser(el) {
@@ -621,23 +722,220 @@
 
   function findCodexChatPaneElement() {
     try {
-      const transcript = document.querySelector?.(CODEX_TRANSCRIPT_SELECTOR);
-      if (transcript) {
-        let cur = transcript.parentElement;
-        for (let depth = 0; depth < 8 && cur && cur !== document.body; depth += 1) {
-          if (cur.tagName === 'MAIN' || cur.getAttribute?.('role') === 'main') return cur;
-          try {
-            const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(cur) : null;
-            const oy = String(style?.overflowY || '');
-            if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return cur;
-          } catch {}
+      // 1. Prefer visible scroll host containers (real Codex Desktop: [data-mcp-app-scroll-host="true"] / .thread-scroll-container)
+      const scrollHosts = Array.from(
+        document.querySelectorAll?.('[data-mcp-app-scroll-host="true"], .thread-scroll-container') || []
+      ).filter((el) => el && !isInSidebarOrOwnUi(el) && isCodexPaneVisible(el));
+      if (scrollHosts.length > 0) {
+        const withTranscript = scrollHosts.find((el) => Boolean(el.querySelector?.(CODEX_TRANSCRIPT_SELECTOR)));
+        return withTranscript || scrollHosts[0];
+      }
+
+      // 2. Walk up from visible transcript up to 16 levels, preferring visible main[data-app-shell-main-surface] or scroll containers
+      const transcripts = Array.from(document.querySelectorAll?.(CODEX_TRANSCRIPT_SELECTOR) || []);
+      const visibleTranscript = transcripts.find((t) => t && !isInSidebarOrOwnUi(t) && isCodexPaneVisible(t));
+      if (visibleTranscript) {
+        let cur = visibleTranscript.parentElement;
+        let fallbackVisibleMain = null;
+        for (let depth = 0; depth < 16 && cur && cur !== document.body; depth += 1) {
+          if (isCodexPaneVisible(cur) && !isInSidebarOrOwnUi(cur)) {
+            if (cur.matches?.('[data-mcp-app-scroll-host="true"], .thread-scroll-container')) return cur;
+            if (cur.matches?.('main[data-app-shell-main-surface]')) return cur;
+            try {
+              const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(cur) : null;
+              const oy = String(style?.overflowY || '');
+              if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return cur;
+            } catch {}
+            if (!fallbackVisibleMain && (cur.tagName === 'MAIN' || cur.getAttribute?.('role') === 'main')) {
+              fallbackVisibleMain = cur;
+            }
+          }
           cur = cur.parentElement;
         }
+        if (fallbackVisibleMain) return fallbackVisibleMain;
       }
-      const main = document.querySelector?.('main, [role="main"]');
-      if (main && main.isConnected) return main;
+
+      // 3. Fallback to visible main[data-app-shell-main-surface], then any visible main (never hidden ghost <main>)
+      const mainSurfaces = Array.from(document.querySelectorAll?.('main[data-app-shell-main-surface]') || []);
+      for (const el of mainSurfaces) {
+        if (el && !isInSidebarOrOwnUi(el) && isCodexPaneVisible(el)) return el;
+      }
+      const mains = Array.from(document.querySelectorAll?.('main, [role="main"]') || []);
+      for (const el of mains) {
+        if (el && !isInSidebarOrOwnUi(el) && isCodexPaneVisible(el)) return el;
+      }
     } catch {}
     return null;
+  }
+
+  function resolveCurrentReactFiber(fiber) {
+    if (!fiber) return null;
+    try {
+      let root = fiber;
+      let hops = 0;
+      while (root && root.return && hops < 2000) {
+        root = root.return;
+        hops += 1;
+      }
+      if (root && root.stateNode && root.stateNode.current && root.stateNode.current !== root && fiber.alternate) {
+        return fiber.alternate;
+      }
+    } catch {}
+    return fiber;
+  }
+
+  function findCodexNativeVoiceButton() {
+    const isValidDictationBtn = (btn) => {
+      if (!btn || btn.closest?.(CODEX_OWN_UI_SELECTOR)) return false;
+      if (btn.closest?.(CODEX_ADAPTER_SELECTORS.nonMainComposer)) return false;
+      if (btn.hasAttribute?.('data-composer-voice-start') || btn.closest?.('[data-composer-voice-start]')) return false;
+      return isCodexPaneVisible(btn);
+    };
+
+    try {
+      const footers = Array.from(document.querySelectorAll?.('[data-composer-footer-responsive]') || []).filter(
+        (el) => el && !el.closest?.(CODEX_OWN_UI_SELECTOR) && !el.closest?.(CODEX_ADAPTER_SELECTORS.nonMainComposer) && isCodexPaneVisible(el)
+      );
+      for (const footer of footers) {
+        const btns = Array.from(footer.querySelectorAll?.('button[data-dictation-button]') || []);
+        for (const btn of btns) {
+          if (isValidDictationBtn(btn)) return btn;
+        }
+      }
+    } catch {}
+
+    const scope = findCodexMainComposerContainer();
+    if (scope && scope.querySelectorAll) {
+      const btns = Array.from(scope.querySelectorAll('button[data-dictation-button]'));
+      for (const btn of btns) {
+        if (isValidDictationBtn(btn)) return btn;
+      }
+    }
+    return null;
+  }
+
+  function readCodexDictationFiber(node, out) {
+    if (!node) return;
+    try {
+      const fiberKey = Object.keys(node).find((k) => k.startsWith('__reactFiber'));
+      if (!fiberKey) return;
+      let f = resolveCurrentReactFiber(node[fiberKey]);
+      for (let i = 0; i < 16 && f; i += 1) {
+        const props = f.memoizedProps;
+        if (props && typeof props === 'object') {
+          if (out.isDictating === null && typeof props.isDictating === 'boolean') {
+            out.isDictating = props.isDictating;
+          }
+          if (out.isStarting === null && typeof props.isStarting === 'boolean') {
+            out.isStarting = props.isStarting;
+          }
+          if (out.isTranscribing === null && (typeof props.isTranscribing === 'boolean' || typeof props.isFinalizing === 'boolean')) {
+            out.isTranscribing = Boolean(props.isTranscribing || props.isFinalizing);
+          }
+          if (!out.stopRecording) {
+            if (typeof props.stopDictation === 'function') out.stopRecording = props.stopDictation;
+            else if (typeof props.onStopDictation === 'function') out.stopRecording = props.onStopDictation;
+            else if (typeof props.stopRecording === 'function') out.stopRecording = props.stopRecording;
+          }
+          if (!out.cancelRecording) {
+            if (typeof props.cancelDictation === 'function') out.cancelRecording = props.cancelDictation;
+            else if (typeof props.onCancelDictation === 'function') out.cancelRecording = props.onCancelDictation;
+            else if (typeof props.cancelRecording === 'function') out.cancelRecording = props.cancelRecording;
+          }
+          if (!out.startRecording) {
+            if (typeof props.startDictation === 'function') out.startRecording = props.startDictation;
+            else if (typeof props.onStartDictation === 'function') out.startRecording = props.onStartDictation;
+            else if (typeof props.startRecording === 'function') out.startRecording = props.startRecording;
+          }
+          if (out.isDictating !== null && out.stopRecording) break;
+        }
+        f = f.return;
+      }
+    } catch {}
+  }
+
+  function isCodexDictationActiveAttr(normalized) {
+    if (!normalized) return false;
+    return /(?:^|[\s_-])(?:recording|listening|dictating|starting|active|live)(?:$|[\s_-])/.test(normalized);
+  }
+
+  function isCodexDictationIdleAttr(normalized) {
+    if (!normalized) return false;
+    return /(?:^|[\s_-])(?:idle|ready|stopped|inactive|off|false)(?:$|[\s_-])/.test(normalized);
+  }
+
+  function getCodexNativeVoiceActions(btn) {
+    const out = {
+      audioPhase: null,
+      cancelRecording: null,
+      stopRecording: null,
+      startRecording: null,
+      isDictating: null,
+      isStarting: null,
+      isTranscribing: null,
+    };
+    if (btn && btn.isConnected === false) {
+      return { audioPhase: null, cancelRecording: null, stopRecording: null, startRecording: null };
+    }
+    const targetBtn = btn || findCodexNativeVoiceButton();
+    const candidates = [];
+    if (targetBtn) candidates.push(targetBtn);
+    try {
+      const footer = targetBtn?.closest?.('[data-composer-footer-responsive]') || document.querySelector?.('[data-composer-footer-responsive]');
+      if (footer && isCodexPaneVisible(footer)) candidates.push(footer);
+    } catch {}
+    for (const node of candidates) {
+      readCodexDictationFiber(node, out);
+      if (out.isDictating !== null && out.stopRecording) break;
+    }
+
+    const attrState = targetBtn?.getAttribute?.('data-dictation-button');
+    const normalizedAttr = attrState !== null && attrState !== undefined ? String(attrState).trim().toLowerCase() : '';
+    const label = `${targetBtn?.getAttribute?.('aria-label') || ''} ${targetBtn?.getAttribute?.('title') || ''}`;
+    const attrIndicatesRecording =
+      isCodexDictationActiveAttr(normalizedAttr) ||
+      targetBtn?.getAttribute?.('aria-pressed') === 'true' ||
+      targetBtn?.getAttribute?.('data-active') === 'true' ||
+      targetBtn?.getAttribute?.('data-recording') === 'true' ||
+      /(?:停止|结束|stop\s*(?:dictat|record))/i.test(label);
+    const attrIndicatesIdle = isCodexDictationIdleAttr(normalizedAttr);
+
+    if (out.isTranscribing === true || /(?:^|[\s_-])(?:transcribing|finalizing|processing|submitting)(?:$|[\s_-])/.test(normalizedAttr)) {
+      out.audioPhase = 'finalizing';
+    } else if (out.isDictating === true || out.isStarting === true) {
+      out.audioPhase = 'recording';
+    } else if (out.isDictating === false && out.isStarting !== true) {
+      out.audioPhase = 'idle';
+    } else if (attrIndicatesRecording) {
+      out.audioPhase = 'recording';
+    } else if (attrIndicatesIdle) {
+      out.audioPhase = 'idle';
+    }
+
+    if (!out.cancelRecording && out.stopRecording) {
+      out.cancelRecording = out.stopRecording;
+    }
+
+    return {
+      audioPhase: out.audioPhase,
+      cancelRecording: out.cancelRecording,
+      stopRecording: out.stopRecording,
+      startRecording: out.startRecording,
+    };
+  }
+
+  function isCodexNativeVoiceRecording(btn) {
+    if (!btn || btn.isConnected === false) return false;
+    const actions = getCodexNativeVoiceActions(btn);
+    if (actions.audioPhase) return actions.audioPhase === 'recording';
+    const attrState = btn.getAttribute?.('data-dictation-button');
+    if (attrState !== null && attrState !== undefined) {
+      const normalized = String(attrState).trim().toLowerCase();
+      if (isCodexDictationActiveAttr(normalized)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function normalizeDraftText(raw) {
@@ -912,6 +1210,9 @@
           findMainComposerContainer: findCodexMainComposerContainer,
           findMainComposerFooter: findCodexMainComposerFooter,
           findComposerSendButton: findCodexComposerSendButton,
+          findNativeVoiceButton: findCodexNativeVoiceButton,
+          isNativeVoiceRecording: isCodexNativeVoiceRecording,
+          getNativeVoiceActions: getCodexNativeVoiceActions,
           findChatPaneElement: findCodexChatPaneElement,
           readComposerDraftText: readCodexComposerDraftText,
           writeTextIntoComposer: writeTextIntoProseMirror,

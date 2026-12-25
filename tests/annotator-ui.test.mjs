@@ -296,43 +296,129 @@ function createAnnotatorDomEnv({ convId = 'conv-annot-1' } = {}) {
         const closeBtn = new FakeEl('button');
         closeBtn.setAttribute('data-action', 'close-editor');
         this.appendChild(closeBtn);
-        const swatchRe = /<button\b([^>]*data-action="select-ui-theme"[^>]*)>/g;
-        let sm;
-        while ((sm = swatchRe.exec(html))) {
-          const swBtn = new FakeEl('button');
-          swBtn.setAttribute('data-action', 'select-ui-theme');
-          const themeM = sm[1].match(/data-ui-theme="([^"]*)"/);
-          if (themeM) swBtn.setAttribute('data-ui-theme', themeM[1]);
-          const titleM = sm[1].match(/title="([^"]*)"/);
-          if (titleM) swBtn.setAttribute('title', titleM[1]);
-          const ariaLabelM = sm[1].match(/aria-label="([^"]*)"/);
-          if (ariaLabelM) swBtn.setAttribute('aria-label', ariaLabelM[1]);
-          const pressedM = sm[1].match(/aria-pressed="([^"]*)"/);
-          if (pressedM) swBtn.setAttribute('aria-pressed', pressedM[1]);
-          if (sm[1].includes('is-active')) swBtn.classList.add('is-active');
-          this.appendChild(swBtn);
+        const deleteBtn = new FakeEl('button');
+        deleteBtn.setAttribute('data-action', 'delete-note');
+        this.appendChild(deleteBtn);
+        const themeTriggerMatch = html.match(
+          /<button\b([^>]*data-action="toggle-theme-picker"[^>]*)>([\s\S]*?)<\/button>/
+        );
+        if (themeTriggerMatch) {
+          const triggerBtn = new FakeEl('button');
+          const attrsStr = themeTriggerMatch[1];
+          const clsM = attrsStr.match(/class="([^"]*)"/);
+          if (clsM) triggerBtn.classList.add(...clsM[1].split(/\s+/).filter(Boolean));
+          triggerBtn.setAttribute('data-action', 'toggle-theme-picker');
+          const srcM = attrsStr.match(/data-theme-source="([^"]*)"/);
+          if (srcM) triggerBtn.setAttribute('data-theme-source', srcM[1]);
+          const themeM = attrsStr.match(/data-ui-theme="([^"]*)"/);
+          if (themeM) triggerBtn.setAttribute('data-ui-theme', themeM[1]);
+          const titleM = attrsStr.match(/title="([^"]*)"/);
+          if (titleM) triggerBtn.setAttribute('title', titleM[1]);
+          const ariaLabelM = attrsStr.match(/aria-label="([^"]*)"/);
+          if (ariaLabelM) triggerBtn.setAttribute('aria-label', ariaLabelM[1]);
+          const expM = attrsStr.match(/aria-expanded="([^"]*)"/);
+          if (expM) triggerBtn.setAttribute('aria-expanded', expM[1]);
+          const dotSpan = new FakeEl('span');
+          const dotM = themeTriggerMatch[2].match(/class="([^"]*trigger-dot[^"]*)"/);
+          if (dotM) dotSpan.classList.add(...dotM[1].split(/\s+/).filter(Boolean));
+          const dotStyleM = themeTriggerMatch[2].match(/style="background:([^;"]+)/);
+          if (dotStyleM) dotSpan.style.background = dotStyleM[1];
+          const lblSpan = new FakeEl('span');
+          const lblM = themeTriggerMatch[2].match(/class="([^"]*trigger-label[^"]*)"[^>]*>([^<]*)<\/span>/);
+          if (lblM) {
+            lblSpan.classList.add(...lblM[1].split(/\s+/).filter(Boolean));
+            lblSpan.textContent = lblM[2];
+          }
+          triggerBtn.appendChild(dotSpan);
+          triggerBtn.appendChild(lblSpan);
+          this.appendChild(triggerBtn);
         }
       } else if (html.includes('class="panel-head"')) {
         this.children = [];
-        const swatchRe = /<button\b([^>]*data-action="select-ui-theme"[^>]*)>/g;
-        let sm;
-        while ((sm = swatchRe.exec(html))) {
-          const swBtn = new FakeEl('button');
-          swBtn.setAttribute('data-action', 'select-ui-theme');
-          const themeM = sm[1].match(/data-ui-theme="([^"]*)"/);
-          if (themeM) swBtn.setAttribute('data-ui-theme', themeM[1]);
-          const titleM = sm[1].match(/title="([^"]*)"/);
-          if (titleM) swBtn.setAttribute('title', titleM[1]);
-          const ariaLabelM = sm[1].match(/aria-label="([^"]*)"/);
-          if (ariaLabelM) swBtn.setAttribute('aria-label', ariaLabelM[1]);
-          const pressedM = sm[1].match(/aria-pressed="([^"]*)"/);
-          if (pressedM) swBtn.setAttribute('aria-pressed', pressedM[1]);
-          if (sm[1].includes('is-active')) swBtn.classList.add('is-active');
-          this.appendChild(swBtn);
+        const themeTriggerMatch = html.match(
+          /<button\b([^>]*data-action="toggle-theme-picker"[^>]*)>([\s\S]*?)<\/button>/
+        );
+        if (themeTriggerMatch) {
+          const triggerBtn = new FakeEl('button');
+          const attrsStr = themeTriggerMatch[1];
+          const clsM = attrsStr.match(/class="([^"]*)"/);
+          if (clsM) triggerBtn.classList.add(...clsM[1].split(/\s+/).filter(Boolean));
+          triggerBtn.setAttribute('data-action', 'toggle-theme-picker');
+          const srcM = attrsStr.match(/data-theme-source="([^"]*)"/);
+          if (srcM) triggerBtn.setAttribute('data-theme-source', srcM[1]);
+          const themeM = attrsStr.match(/data-ui-theme="([^"]*)"/);
+          if (themeM) triggerBtn.setAttribute('data-ui-theme', themeM[1]);
+          const titleM = attrsStr.match(/title="([^"]*)"/);
+          if (titleM) triggerBtn.setAttribute('title', titleM[1]);
+          const ariaLabelM = attrsStr.match(/aria-label="([^"]*)"/);
+          if (ariaLabelM) triggerBtn.setAttribute('aria-label', ariaLabelM[1]);
+          const expM = attrsStr.match(/aria-expanded="([^"]*)"/);
+          if (expM) triggerBtn.setAttribute('aria-expanded', expM[1]);
+          const dotSpan = new FakeEl('span');
+          const dotM = themeTriggerMatch[2].match(/class="([^"]*trigger-dot[^"]*)"/);
+          if (dotM) dotSpan.classList.add(...dotM[1].split(/\s+/).filter(Boolean));
+          const dotStyleM = themeTriggerMatch[2].match(/style="background:([^;"]+)/);
+          if (dotStyleM) dotSpan.style.background = dotStyleM[1];
+          const lblSpan = new FakeEl('span');
+          const lblM = themeTriggerMatch[2].match(/class="([^"]*trigger-label[^"]*)"[^>]*>([^<]*)<\/span>/);
+          if (lblM) {
+            lblSpan.classList.add(...lblM[1].split(/\s+/).filter(Boolean));
+            lblSpan.textContent = lblM[2];
+          }
+          triggerBtn.appendChild(dotSpan);
+          triggerBtn.appendChild(lblSpan);
+          this.appendChild(triggerBtn);
         }
         const closePanelBtn = new FakeEl('button');
         closePanelBtn.setAttribute('data-action', 'close-panel');
         this.appendChild(closePanelBtn);
+      } else if (html.includes('class="theme-picker-grid"')) {
+        this.children = [];
+        const titleM = html.match(/class="theme-picker-title">([^<]*)<\/span>/);
+        if (titleM) {
+          const titleEl = new FakeEl('span');
+          titleEl.classList.add('theme-picker-title');
+          titleEl.textContent = titleM[1];
+          this.appendChild(titleEl);
+        }
+        const curM = html.match(/class="theme-picker-current">([^<]*)<\/span>/);
+        if (curM) {
+          const curEl = new FakeEl('span');
+          curEl.classList.add('theme-picker-current');
+          curEl.textContent = curM[1];
+          this.appendChild(curEl);
+        }
+        const cardRe = /<button\b([^>]*data-action="select-ui-theme"[^>]*)>([\s\S]*?)<\/button>/g;
+        let cm;
+        while ((cm = cardRe.exec(html))) {
+          const cardBtn = new FakeEl('button');
+          const attrsStr = cm[1];
+          const clsM = attrsStr.match(/class="([^"]*)"/);
+          if (clsM) cardBtn.classList.add(...clsM[1].split(/\s+/).filter(Boolean));
+          cardBtn.setAttribute('data-action', 'select-ui-theme');
+          const themeM = attrsStr.match(/data-ui-theme="([^"]*)"/);
+          if (themeM) cardBtn.setAttribute('data-ui-theme', themeM[1]);
+          const titleAttrM = attrsStr.match(/title="([^"]*)"/);
+          if (titleAttrM) cardBtn.setAttribute('title', titleAttrM[1]);
+          const ariaLabelM = attrsStr.match(/aria-label="([^"]*)"/);
+          if (ariaLabelM) cardBtn.setAttribute('aria-label', ariaLabelM[1]);
+          const pressedM = attrsStr.match(/aria-pressed="([^"]*)"/);
+          if (pressedM) cardBtn.setAttribute('aria-pressed', pressedM[1]);
+          const dotSpan = new FakeEl('span');
+          const dotM = cm[2].match(/class="([^"]*theme-picker-dot[^"]*)"/);
+          if (dotM) dotSpan.classList.add(...dotM[1].split(/\s+/).filter(Boolean));
+          const dotStyleM = cm[2].match(/style="background:([^;"]+)/);
+          if (dotStyleM) dotSpan.style.background = dotStyleM[1];
+          const nameSpan = new FakeEl('span');
+          const nameM = cm[2].match(/class="theme-picker-name">([^<]*)<\/span>/);
+          if (nameM) {
+            nameSpan.classList.add('theme-picker-name');
+            nameSpan.textContent = nameM[1];
+          }
+          cardBtn.appendChild(dotSpan);
+          cardBtn.appendChild(nameSpan);
+          this.appendChild(cardBtn);
+        }
       } else if (html.includes('data-note-mode-opt=')) {
         this.children = [];
         const optRe = /<button\b([^>]*data-note-mode-opt="([^"]*)"[^>]*)>([\s\S]*?)<\/button>/g;
@@ -405,10 +491,15 @@ function createAnnotatorDomEnv({ convId = 'conv-annot-1' } = {}) {
             noteModePopover.classList.add('note-mode-popover');
             noteModePopover.setAttribute('role', 'listbox');
             noteModePopover.setAttribute('data-ag-zh-ui', '1');
+            const themePickerPopover = new FakeEl('div');
+            themePickerPopover.classList.add('theme-picker-popover');
+            themePickerPopover.setAttribute('role', 'dialog');
+            themePickerPopover.setAttribute('data-ag-zh-ui', '1');
             ovRoot.appendChild(hlHover);
             ovRoot.appendChild(hlActive);
             ovRoot.appendChild(hlFlash);
             ovRoot.appendChild(noteModePopover);
+            ovRoot.appendChild(themePickerPopover);
             sr._nodes['.ov-root'] = ovRoot;
             sr._nodes['.composite-hl-hover'] = hlHover;
             sr._nodes['.composite-hl-active'] = hlActive;
@@ -419,6 +510,7 @@ function createAnnotatorDomEnv({ convId = 'conv-annot-1' } = {}) {
             sr._nodes['.panel-card'] = panelCard;
             sr._nodes['.dock-bar'] = dockBar;
             sr._nodes['.note-mode-popover'] = noteModePopover;
+            sr._nodes['.theme-picker-popover'] = themePickerPopover;
           }
           if (val.includes('class="slot-root"')) {
             const slotRoot = new FakeEl('div');
@@ -529,6 +621,19 @@ function createAnnotatorDomEnv({ convId = 'conv-annot-1' } = {}) {
       if (!arr) return;
       const idx = arr.indexOf(fn);
       if (idx >= 0) arr.splice(idx, 1);
+    },
+    dispatchEvent: (evt) => {
+      let immediateStopped = false;
+      const origStopImm = evt.stopImmediatePropagation;
+      evt.stopImmediatePropagation = () => {
+        immediateStopped = true;
+        if (typeof origStopImm === 'function') origStopImm.call(evt);
+      };
+      for (const fn of [...(winListeners.get(evt.type) || [])]) {
+        if (immediateStopped) break;
+        fn(evt);
+      }
+      return !evt.defaultPrevented;
     },
     getSelection: () => ({ isCollapsed: true, toString: () => '' }),
   };
@@ -4211,7 +4316,7 @@ test('回归：BLOCKQUOTE 纯文本、纯子块、混合子块与嵌套引用全
   }
 });
 
-test('独立 4 主题切换入口：批注浮窗顶栏色块点击即时生效、回调持久化且不重建 textarea', () => {
+test('独立 4 主题切换入口：顶栏纯色圆点胶囊打开 4 卡外观面板，点选即时生效收起、外部点击与 Esc 关闭且不重建 textarea', () => {
   const env = createAnnotatorDomEnv({ convId: 'conv-theme-switch' });
   let ctrl = null;
   const themeChanges = [];
@@ -4232,40 +4337,101 @@ test('独立 4 主题切换入口：批注浮窗顶栏色块点击即时生效�
     ctrl.start();
     ctrl.openBlockEditor(env.p1);
 
+    const styleEl = env.head.querySelector('[data-agent-mark-own="1"][data-ag-annot-style="1"]');
+    const hostCss = styleEl?.textContent || '';
+    assert.ok(!/ag-annot-theme-dot[\s\S]*?linear-gradient\(135deg/i.test(hostCss), '批注框顶栏不应再使用模糊斜切渐变小圆点');
+    assert.match(hostCss, /\.ag-annot-theme-trigger-dot\.is-apollo\s*\{\s*background:\s*#25638D/i);
+    assert.match(hostCss, /\.ag-annot-theme-trigger-dot\.is-mint\s*\{\s*background:\s*#4A8374/i);
+    assert.match(hostCss, /\.ag-annot-theme-trigger-dot\.is-sky\s*\{\s*background:\s*#D14D24/i);
+    assert.match(hostCss, /\.ag-annot-theme-trigger-dot\.is-glass\s*\{\s*background:\s*#147BF6/i);
+
     const editorPop = env.body.querySelector('[data-ag-annot-editor="1"]');
+    const ovHost = env.body.querySelector('[data-ag-annot-overlay="1"]');
+    const overlayCss = ovHost?.shadowRoot?.innerHTML || '';
+    assert.ok(!/am-theme-dot[\s\S]*?linear-gradient\(135deg/i.test(overlayCss), '便签抽屉顶栏不应再使用模糊斜切渐变小圆点');
+    const themePopover = ovHost.shadowRoot.querySelector('.theme-picker-popover');
+    assert.ok(themePopover, 'overlayShadow 应挂载 .theme-picker-popover');
     assert.equal(editorPop.getAttribute('data-theme'), 'sky');
     assert.equal(env.fakeDocument.documentElement.getAttribute('data-agent-mark-theme'), 'sky');
     const taBefore = editorPop.querySelector('.ag-annot-pop-ta');
 
-    // 验证中文 4 色块展示文案（保留底层 glass 枚举键，对外显示为「系统」）
+    // 验证顶栏改为单枚纯色圆点胶囊按钮（不再平铺 4 枚模糊圆点）
+    const triggerBtn = editorPop.querySelector('[data-action="toggle-theme-picker"]');
+    assert.ok(triggerBtn, 'editor header 应渲染纯色圆点胶囊触发按钮');
+    assert.equal(editorPop.querySelectorAll('[data-action="select-ui-theme"]').length, 0, '顶栏不应再平铺 4 个模糊小圆点');
+    assert.equal(triggerBtn.querySelector('.ag-annot-theme-trigger-label')?.textContent, '晴空');
+    assert.equal(triggerBtn.querySelector('.ag-annot-theme-trigger-dot')?.style?.background, '#D14D24');
+
+    // 点击胶囊打开 4 卡网格外观面板
+    triggerBtn.click();
+    assert.equal(themePopover.classList.contains('is-open'), true, '点击胶囊后应展开 4 卡外观面板');
+    assert.equal(themePopover.querySelector('.theme-picker-title')?.textContent, '外观主题');
+    assert.equal(themePopover.querySelector('.theme-picker-current')?.textContent, '晴空');
+
     const expectedZhLabels = {
-      apollo: '切换外观：阿波罗',
-      mint: '切换外观：薄荷',
-      sky: '切换外观：晴空',
-      glass: '切换外观：系统',
+      apollo: { title: '切换外观：阿波罗', name: '阿波罗', color: '#25638D' },
+      mint: { title: '切换外观：薄荷', name: '薄荷', color: '#4A8374' },
+      sky: { title: '切换外观：晴空', name: '晴空', color: '#D14D24' },
+      glass: { title: '切换外观：系统', name: '系统', color: '#147BF6' },
     };
-    for (const [themeId, expectedLabel] of Object.entries(expectedZhLabels)) {
-      const swatch = editorPop.querySelector(`[data-ui-theme="${themeId}"]`);
-      assert.ok(swatch, `editor header should render swatch for ${themeId}`);
-      assert.equal(swatch.getAttribute('title'), expectedLabel);
-      assert.equal(swatch.getAttribute('aria-label'), expectedLabel);
+    for (const [themeId, spec] of Object.entries(expectedZhLabels)) {
+      const card = themePopover.querySelector(`[data-ui-theme="${themeId}"]`);
+      assert.ok(card, `4 卡面板应渲染 ${themeId} 卡片`);
+      assert.equal(card.getAttribute('title'), spec.title);
+      assert.equal(card.getAttribute('aria-label'), spec.title);
+      assert.equal(card.querySelector('.theme-picker-name')?.textContent, spec.name);
+      assert.equal(card.querySelector('.theme-picker-dot')?.style?.background, spec.color);
     }
 
-    // 点击「阿波罗」与「薄荷」与「系统」色块
+    // 依次点选「阿波罗」「薄荷」「系统」，每次切换即刻生效、收起面板且绝不重建 textarea
+    const expectedTriggerLabels = { apollo: '阿波罗', mint: '薄荷', glass: '系统' };
     for (const targetTheme of ['apollo', 'mint', 'glass']) {
-      const swatch = editorPop.querySelector(`[data-ui-theme="${targetTheme}"]`);
-      assert.ok(swatch, `editor header should render swatch for ${targetTheme}`);
-      swatch.click();
+      if (!themePopover.classList.contains('is-open')) triggerBtn.click();
+      const card = themePopover.querySelector(`[data-ui-theme="${targetTheme}"]`);
+      assert.ok(card);
+      card.click();
       assert.equal(ctrl.getUiTheme(), targetTheme);
       assert.equal(editorPop.getAttribute('data-theme'), targetTheme);
       assert.equal(env.fakeDocument.documentElement.getAttribute('data-agent-mark-theme'), targetTheme);
-      assert.equal(swatch.getAttribute('aria-pressed'), 'true');
+      assert.equal(themePopover.classList.contains('is-open'), false, '点选后应立即收起外观面板');
+      assert.equal(triggerBtn.querySelector('.ag-annot-theme-trigger-label')?.textContent, expectedTriggerLabels[targetTheme]);
       assert.equal(editorPop.querySelector('.ag-annot-pop-ta'), taBefore, 'switching theme must not recreate textarea');
     }
     assert.deepEqual(themeChanges, ['apollo', 'mint', 'glass']);
 
-    // 切换英文后验证 4 色块展示文案（glass 对应 System）
+    // 验证 Esc 关闭外观面板而不关闭批注编辑框
+    triggerBtn.click();
+    assert.equal(themePopover.classList.contains('is-open'), true);
+    env.fakeDocument.dispatchEvent({
+      type: 'keydown',
+      key: 'Escape',
+      target: taBefore,
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(themePopover.classList.contains('is-open'), false, 'Esc 应自动关闭外观面板');
+    assert.equal(editorPop.classList.contains('is-open'), true, 'Esc 关闭外观面板不应误关批注编辑框');
+
+    // 验证外部点击自动关闭外观面板
+    triggerBtn.click();
+    assert.equal(themePopover.classList.contains('is-open'), true);
+    env.fakeDocument.dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      target: env.body,
+      composedPath: () => [env.body],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    assert.equal(themePopover.classList.contains('is-open'), false, '点击外部应自动关闭外观面板');
+
+    // 切换英文后验证胶囊按钮与 4 卡面板英文文案（glass 对应 System）
     ctrl.setLang('en');
+    const triggerEn = editorPop.querySelector('[data-action="toggle-theme-picker"]');
+    assert.equal(triggerEn.querySelector('.ag-annot-theme-trigger-label')?.textContent, 'System');
+    triggerEn.click();
+    assert.equal(themePopover.querySelector('.theme-picker-title')?.textContent, 'Theme');
+    assert.equal(themePopover.querySelector('.theme-picker-current')?.textContent, 'System');
     const expectedEnLabels = {
       apollo: 'Theme: Apollo',
       mint: 'Theme: Mint',
@@ -4273,10 +4439,10 @@ test('独立 4 主题切换入口：批注浮窗顶栏色块点击即时生效�
       glass: 'Theme: System',
     };
     for (const [themeId, expectedLabel] of Object.entries(expectedEnLabels)) {
-      const swatch = editorPop.querySelector(`[data-ui-theme="${themeId}"]`);
-      assert.ok(swatch, `editor header should render EN swatch for ${themeId}`);
-      assert.equal(swatch.getAttribute('title'), expectedLabel);
-      assert.equal(swatch.getAttribute('aria-label'), expectedLabel);
+      const card = themePopover.querySelector(`[data-ui-theme="${themeId}"]`);
+      assert.ok(card, `EN 4-card panel should render ${themeId}`);
+      assert.equal(card.getAttribute('title'), expectedLabel);
+      assert.equal(card.getAttribute('aria-label'), expectedLabel);
     }
   } finally {
     ctrl?.cleanup();
@@ -4368,7 +4534,8 @@ test('回归守卫（零下坠回弹）：先写宽度并隐身测量定位再�
     // 1) CSS 守卫：禁用 padding-right 过渡、禁用纵向 translateY / scale 动画、禁用 top/transform 过渡
     const paneShiftedRule = cssText.match(/\[data-ag-annot-pane-shifted="1"\]\s*\{[^}]*\}/)?.[0] || '';
     assert.ok(paneShiftedRule.length > 0);
-    assert.ok(!/transition\s*:/i.test(paneShiftedRule), 'pane-shifted 不得带 padding-right 过渡以免多帧挤压正文下坠');
+    assert.match(paneShiftedRule, /transition\s*:\s*none\s*!important/i, 'pane-shifted 必须强制禁用过渡以免多帧挤压正文下坠');
+    assert.ok(!/transition\s*:\s*(?!\s*none\b)/i.test(paneShiftedRule), 'pane-shifted 不得带 padding-right 过渡以免多帧挤压正文下坠');
 
     const popInRule = cssText.match(/@keyframes\s+agAnnotPopIn\s*\{[\s\S]*?\}\s*\}/)?.[0] || '';
     assert.ok(popInRule.length > 0);
@@ -4572,6 +4739,509 @@ test('极端视口防裁切：窄分屏批注框右界夹紧不右溢、矮屏�
     assert.ok(closeBtn);
     closeBtn.click();
     assert.equal(rafCalls, 0, '关闭批注框清理留白时不应启动冗余的 280ms rAF 同步');
+  } finally {
+    ctrl?.cleanup();
+    env.restore();
+  }
+});
+
+test('Bug 2 & 3 & 4 & 6 回归：dock 扣除 paddingRight 对齐居中卡片、捕获阶段拖图消费文件并派发 dragend、pane-shifted 禁过渡、SpeechRecognition onerror 弹轻量提示', () => {
+  const env = createAnnotatorDomEnv({ convId: 'conv-five-bug-regressions' });
+  const prevSpeechRec = env.fakeWindow.SpeechRecognition;
+  let ctrl = null;
+  try {
+    const composerEl = env.textarea.parentElement;
+    env.convView.getBoundingClientRect = () => ({ left: 0, right: 1200, top: 0, bottom: 800, width: 1200, height: 800 });
+    // 模拟右侧已加 paddingRight=364px，同时居中卡片宽 660px 但右界若不扣除 paddingRight 会贴近/侵入右侧批注区
+    env.fakeWindow.getComputedStyle = (el) => {
+      if (el === env.convView && el.getAttribute('data-ag-annot-pane-shifted') === '1') {
+        return { paddingRight: '364px' };
+      }
+      return { paddingRight: '0px' };
+    };
+    composerEl.getBoundingClientRect = () => ({ left: 260, right: 920, top: 680, bottom: 760, width: 660, height: 80 });
+
+    let speechErrorTrigger = null;
+    env.fakeWindow.SpeechRecognition = class FakeSpeechRec {
+      start() {
+        speechErrorTrigger = (code) => this.onerror?.({ error: code });
+      }
+      stop() {}
+    };
+
+    ctrl = createDesktopAnnotatorController({
+      detectDarkTheme: () => false,
+      getLang: () => 'zh',
+      isEnabled: true,
+      storeFactory: () =>
+        createAnnotationStore({
+          readStorage: (k) => env.storageMap.get(k) ?? null,
+          writeStorage: (k, v) => env.storageMap.set(k, v),
+          removeStorage: (k) => env.storageMap.delete(k),
+        }),
+    });
+    ctrl.start();
+
+    // 1) CSS 校验：pane-shifted 强制 transition: none !important，且 .ag-annot-pop z-index >= 2147483640
+    const styleEl = env.head.querySelector('[data-agent-mark-own="1"][data-ag-annot-style="1"]');
+    const cssText = styleEl?.textContent || '';
+    const paneShiftedRule = cssText.match(/\[data-ag-annot-pane-shifted="1"\]\s*\{[^}]*\}/)?.[0] || '';
+    assert.match(paneShiftedRule, /transition\s*:\s*none\s*!important/i);
+    const popRule = cssText.match(/\.ag-annot-pop\s*\{[^}]*\}/)?.[0] || '';
+    assert.match(popRule, /z-index\s*:\s*2147483640\s*!important/i);
+
+    // 2) 打开批注并输入文字，验证 dock 扣除 paddingRight(364px) 后右界 <= 1200 - 364 - 8 = 828px，绝不侵占右侧批注区
+    ctrl.openBlockEditor(env.p1);
+    const editorPop = env.body.querySelector('[data-agent-mark-own="1"][data-ag-annot-editor="1"]');
+    editorPop.getBoundingClientRect = () => ({ left: 842, right: 1190, top: 120, bottom: 420, width: 348, height: 300 });
+    const ta = editorPop.querySelector('.ag-annot-pop-ta');
+    ta.value = '验证 dock 扣除 paddingRight';
+    ta.dispatchEvent({ type: 'input', target: ta, stopPropagation() {} });
+
+    const ovHost = env.body.querySelector('[data-agent-mark-own="1"][data-ag-annot-overlay="1"]');
+    const dockWrap = ovHost.shadowRoot.querySelector('.dock-wrap');
+    const dockLeft = Number.parseFloat(dockWrap.style.left);
+    const dockWidth = Number.parseFloat(dockWrap.style.width);
+    assert.equal(dockWidth, 660, 'dock 应保持居中卡片宽度 660px');
+    assert.ok(dockLeft + dockWidth <= 1200 - 364 - 8, `dock 右界 ${dockLeft + dockWidth} 不得侵占右侧批注留白区`);
+
+    // 3) 验证 window 捕获阶段拖放拦截：仅拦截文件拖拽，绝不拦截普通文本拖拽
+    let dragEndCount = 0;
+    let hostDropReached = false;
+    env.fakeWindow.addEventListener('dragend', () => {
+      dragEndCount += 1;
+    });
+    env.fakeWindow.addEventListener('drop', () => {
+      hostDropReached = true;
+    });
+
+    // 3a) 普通文本拖拽（types 仅含 text/plain，无 Files 且 files 为空）绝不拦截
+    let textDragPrevented = false;
+    let textDragStoppedImm = false;
+    env.fakeWindow.dispatchEvent({
+      type: 'dragover',
+      target: env.body,
+      clientX: 900,
+      clientY: 200,
+      dataTransfer: { types: ['text/plain'], files: [] },
+      composedPath: () => [env.body],
+      preventDefault() {
+        textDragPrevented = true;
+      },
+      stopImmediatePropagation() {
+        textDragStoppedImm = true;
+      },
+      stopPropagation() {},
+    });
+    assert.equal(textDragPrevented, false, '普通文本 dragover 不得被 window 捕获拦截');
+    assert.equal(textDragStoppedImm, false, '普通文本 dragover 不得 stopImmediatePropagation');
+    assert.equal(editorPop.classList.contains('is-dragover'), false);
+
+    // 3b) 文件拖拽（types 含 Files）：命中 editorHost 坐标即使 target 是宿主遮罩也拦截并派发 dragend 复位，drop 消费文件且不向宿主泄露
+    let dragEnterPrevented = false;
+    let dragEnterStoppedImm = false;
+    env.fakeWindow.dispatchEvent({
+      type: 'dragenter',
+      target: env.body,
+      clientX: 900,
+      clientY: 200,
+      dataTransfer: { types: ['Files'], files: [] },
+      composedPath: () => [env.body],
+      preventDefault() {
+        dragEnterPrevented = true;
+      },
+      stopImmediatePropagation() {
+        dragEnterStoppedImm = true;
+      },
+      stopPropagation() {},
+    });
+    assert.equal(dragEnterPrevented, true, '命中 editorHost 的文件 dragenter 应 preventDefault');
+    assert.equal(dragEnterStoppedImm, true, '命中 editorHost 的文件 dragenter 应 stopImmediatePropagation');
+    assert.equal(editorPop.classList.contains('is-dragover'), true);
+    assert.equal(dragEndCount, 1, '文件 dragenter 命中 editorHost 应向 window 派发 dragend 清零宿主 dragDepth');
+
+    const droppedFile = { name: 'bug3-proof.png', type: 'image/png', size: 128 };
+    let dropPrevented = false;
+    env.fakeWindow.dispatchEvent({
+      type: 'drop',
+      target: env.body,
+      clientX: 920,
+      clientY: 240,
+      composedPath: () => [env.body],
+      dataTransfer: { types: ['Files'], files: [droppedFile] },
+      preventDefault() {
+        dropPrevented = true;
+      },
+      stopImmediatePropagation() {},
+      stopPropagation() {},
+    });
+    assert.equal(dropPrevented, true, '命中 editorHost 的文件 drop 应 preventDefault');
+    assert.equal(hostDropReached, false, '命中 editorHost 的文件 drop 绝不能泄露到宿主监听');
+    assert.equal(editorPop.classList.contains('is-dragover'), false);
+    assert.equal(dragEndCount, 2, '文件 drop 命中 editorHost 应再次派发 dragend 复位宿主全屏遮罩');
+    const savedNote = ctrl.getStore().getReadyAnnotations()[0];
+    assert.deepEqual(savedNote?.attachmentNames, ['bug3-proof.png']);
+
+    // 4) 验证降级 SpeechRecognition 触发 onerror('network') 时弹出简洁通用网络错误提示
+    const voiceBtn = editorPop.querySelector('[data-action="voice-note"]');
+    assert.ok(voiceBtn);
+    voiceBtn.click();
+    assert.equal(typeof speechErrorTrigger, 'function', '无原生录音按钮时应降级启动 SpeechRecognition');
+    speechErrorTrigger('network');
+    const dockBar = ovHost.shadowRoot.querySelector('.dock-bar');
+    assert.match(dockBar.innerHTML, /语音识别网络连接失败/, 'SpeechRecognition onerror 应给出简洁通用网络错误提示');
+
+    // 5) 关闭面板后 window 拖放捕获监听应准确移除
+    editorPop.querySelector('[data-action="close-editor"]').click();
+    let afterCloseHostDrop = false;
+    env.fakeWindow.addEventListener('drop', () => {
+      afterCloseHostDrop = true;
+    });
+    env.fakeWindow.dispatchEvent({
+      type: 'drop',
+      target: env.body,
+      clientX: 920,
+      clientY: 240,
+      composedPath: () => [env.body],
+      dataTransfer: { types: ['Files'], files: [] },
+      preventDefault() {},
+      stopImmediatePropagation() {},
+      stopPropagation() {},
+    });
+    assert.equal(afterCloseHostDrop, true, '关闭批注框后应移除 window 捕获监听，不再拦截宿主拖放');
+  } finally {
+    if (prevSpeechRec === undefined) delete env.fakeWindow.SpeechRecognition;
+    else env.fakeWindow.SpeechRecognition = prevSpeechRec;
+    ctrl?.cleanup();
+    env.restore();
+  }
+});
+
+test('Blocker 2 回归：用户手动停掉原生麦克风后再关闭/删除/清理批注面板，绝不再调用 btn.click() 误重启麦克风', () => {
+  const env = createAnnotatorDomEnv({ convId: 'conv-blocker2-no-mic-restart' });
+  let ctrl = null;
+  try {
+    const rightGroup = env.sendBtn.parentElement;
+    const nativeMicBtn = new env.FakeEl('button');
+    nativeMicBtn.setAttribute('data-tooltip-id', 'input-send-button-record-tooltip');
+    nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+    let clickCount = 0;
+    let cancelCalls = 0;
+    let stopCalls = 0;
+    const ordFiber = {
+      memoizedProps: {
+        audioPhase: 'idle',
+        cancelRecording() {
+          cancelCalls += 1;
+          ordFiber.memoizedProps.audioPhase = 'idle';
+          nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+        },
+        stopRecording() {
+          stopCalls += 1;
+          ordFiber.memoizedProps.audioPhase = 'idle';
+          nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+        },
+      },
+      return: null,
+    };
+    nativeMicBtn.__reactFiber$test = { memoizedProps: {}, return: ordFiber };
+    nativeMicBtn.addEventListener('click', () => {
+      clickCount += 1;
+      if (ordFiber.memoizedProps.audioPhase === 'idle') {
+        ordFiber.memoizedProps.audioPhase = 'recording';
+        nativeMicBtn.setAttribute('aria-label', '停止录制');
+      } else {
+        ordFiber.memoizedProps.audioPhase = 'idle';
+        nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+      }
+    });
+    rightGroup.appendChild(nativeMicBtn);
+
+    ctrl = createDesktopAnnotatorController({
+      detectDarkTheme: () => false,
+      getLang: () => 'zh',
+      isEnabled: true,
+      storeFactory: () =>
+        createAnnotationStore({
+          readStorage: (k) => env.storageMap.get(k) ?? null,
+          writeStorage: (k, v) => env.storageMap.set(k, v),
+          removeStorage: (k) => env.storageMap.delete(k),
+        }),
+    });
+    ctrl.start();
+
+    const editorPop = env.body.querySelector('[data-ag-annot-editor="1"]');
+
+    // 场景 1：点击批注麦克风启动录音 -> 用户手动点原生录音键停掉 -> 立即点关闭批注面板（非 immediate 路径）
+    ctrl.openBlockEditor(env.p1);
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    assert.equal(clickCount, 1);
+    assert.equal(ordFiber.memoizedProps.audioPhase, 'recording');
+
+    // 用户手动点停原生麦克风
+    nativeMicBtn.click();
+    assert.equal(clickCount, 2);
+    assert.equal(ordFiber.memoizedProps.audioPhase, 'idle');
+
+    // 立即关闭批注面板（早于 100ms pollTimer）
+    editorPop.querySelector('[data-action="close-editor"]').click();
+    assert.equal(clickCount, 2, '原生麦克风已空闲时关闭批注面板绝不可再点 btn.click() 重启录音');
+    assert.equal(stopCalls, 0, '原生麦克风已空闲时不得再调用 stopRecording');
+    assert.equal(ordFiber.memoizedProps.audioPhase, 'idle');
+
+    // 场景 2：无 Fiber 的纯属性按钮，手动点停后立即点删除批注（immediate 路径）也绝不可重启麦克风
+    delete nativeMicBtn.__reactFiber$test;
+    ctrl.openBlockEditor(env.p2);
+    const ta = editorPop.querySelector('.ag-annot-pop-ta');
+    ta.value = '临时批注';
+    ta.dispatchEvent({ type: 'input', target: ta, stopPropagation() {} });
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    assert.equal(clickCount, 3);
+    assert.equal(nativeMicBtn.getAttribute('aria-label'), '停止录制');
+
+    // 用户手动点停
+    nativeMicBtn.click();
+    assert.equal(clickCount, 4);
+    assert.equal(nativeMicBtn.getAttribute('aria-label'), '录制语音备忘');
+
+    // 立即删除批注（immediate 停止路径）
+    editorPop.querySelector('[data-action="delete-note"]').click();
+    assert.equal(clickCount, 4, 'immediate 停止/删除时若原生麦克风已空闲，绝不可再点 btn.click() 重启录音');
+    assert.equal(cancelCalls, 0, '原生麦克风已空闲时不得再调用 cancelRecording');
+    assert.equal(nativeMicBtn.getAttribute('aria-label'), '录制语音备忘');
+  } finally {
+    ctrl?.cleanup();
+    env.restore();
+  }
+});
+
+test('Blocker 3 回归：8 秒收尾窗口内用户新开原生听写或主动聚焦主框输入新内容时，立即终止收尾同步，绝不覆盖旧批注也不清空主框', async () => {
+  const env = createAnnotatorDomEnv({ convId: 'conv-blocker3-trailing-window-takeover' });
+  let ctrl = null;
+  try {
+    const composerWrap = env.textarea.parentElement;
+    env.textarea.remove();
+    const lexicalInput = new env.FakeEl('div');
+    lexicalInput.setAttribute('data-lexical-editor', 'true');
+    lexicalInput.setAttribute('contenteditable', 'true');
+    lexicalInput.isContentEditable = true;
+    lexicalInput.textContent = '';
+
+    const updateListeners = new Set();
+    const emitLexicalUpdate = (tags = new Set(['audio-streaming-sync'])) => {
+      for (const fn of updateListeners) fn({ tags, dirtyElements: new Map(), dirtyLeaves: new Set() });
+    };
+    lexicalInput.__lexicalEditor = {
+      getEditorState() {
+        return { snapshotText: lexicalInput.textContent };
+      },
+      setEditorState(state) {
+        lexicalInput.textContent = state?.snapshotText || '';
+      },
+      registerUpdateListener(fn) {
+        updateListeners.add(fn);
+        return () => updateListeners.delete(fn);
+      },
+    };
+
+    const placeholderP = new env.FakeEl('p');
+    placeholderP.textContent = '输入任何问题，@ 引用上下文，/ 执行操作';
+    const inputWrap = new env.FakeEl('div');
+    inputWrap.appendChild(lexicalInput);
+    inputWrap.appendChild(placeholderP);
+    composerWrap.appendChild(inputWrap);
+
+    const rightGroup = env.sendBtn.parentElement;
+    const nativeMicBtn = new env.FakeEl('button');
+    nativeMicBtn.setAttribute('data-tooltip-id', 'input-send-button-record-tooltip');
+    nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+    const ordFiber = { memoizedProps: { audioPhase: 'idle' }, return: null };
+    nativeMicBtn.__reactFiber$test = { memoizedProps: {}, return: ordFiber };
+    nativeMicBtn.addEventListener('click', () => {
+      if (ordFiber.memoizedProps.audioPhase === 'idle') {
+        ordFiber.memoizedProps.audioPhase = 'recording';
+        nativeMicBtn.setAttribute('aria-label', '停止录制');
+      } else {
+        ordFiber.memoizedProps.audioPhase = 'idle';
+        nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+      }
+    });
+    rightGroup.appendChild(nativeMicBtn);
+
+    ctrl = createDesktopAnnotatorController({
+      detectDarkTheme: () => false,
+      getLang: () => 'zh',
+      isEnabled: true,
+      storeFactory: () =>
+        createAnnotationStore({
+          readStorage: (k) => env.storageMap.get(k) ?? null,
+          writeStorage: (k, v) => env.storageMap.set(k, v),
+          removeStorage: (k) => env.storageMap.delete(k),
+        }),
+    });
+    ctrl.start();
+
+    const editorPop = env.body.querySelector('[data-ag-annot-editor="1"]');
+
+    // 场景 1：批注录音结束后进入 8s 收尾窗口 -> 用户通过快捷键/原生按钮新开宿主原生听写（不经过 mainInput pointerdown）
+    ctrl.openBlockEditor(env.p1);
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    lexicalInput.textContent = '第一条旧批注正文';
+    emitLexicalUpdate();
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    await new Promise((r) => setTimeout(r, 340));
+    const n1 = ctrl.getStore().getAllAnnotations()[0];
+    assert.equal(n1.comment, '第一条旧批注正文');
+    assert.equal(lexicalInput.textContent, '');
+
+    // 8s 收尾窗口内，宿主原生录音重新激活并往主框写入全新听写内容
+    ordFiber.memoizedProps.audioPhase = 'recording';
+    nativeMicBtn.setAttribute('aria-label', '停止录制');
+    lexicalInput.textContent = '用户在主框新开的原生听写草稿';
+    emitLexicalUpdate(new Set(['audio-streaming-sync']));
+    await new Promise((r) => setTimeout(r, 240));
+
+    assert.equal(
+      ctrl.getStore().getById(n1.id).comment,
+      '第一条旧批注正文',
+      '8s 窗口内宿主新开原生听写时，绝不可把新草稿当旧转写覆盖旧批注'
+    );
+    assert.equal(
+      lexicalInput.textContent,
+      '用户在主框新开的原生听写草稿',
+      '8s 窗口内宿主新开原生听写时，绝不可清空主输入框的新草稿'
+    );
+
+    // 停掉宿主新听写并清空主框，准备场景 2
+    ordFiber.memoizedProps.audioPhase = 'idle';
+    nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+    lexicalInput.textContent = '';
+
+    // 场景 2：第二条批注录音结束后进入 8s 窗口 -> 用户通过 Tab 聚焦主框或直接触发 input 输入新内容
+    ctrl.openBlockEditor(env.p2);
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    lexicalInput.textContent = '第二条旧批注正文';
+    emitLexicalUpdate();
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    await new Promise((r) => setTimeout(r, 340));
+    const n2 = ctrl.getStore().getAllAnnotations().find((item) => item.id !== n1.id);
+    assert.equal(n2.comment, '第二条旧批注正文');
+    assert.equal(lexicalInput.textContent, '');
+
+    // 用户在 8s 窗口内主动输入新内容到主框（仅触发 document capture input）
+    lexicalInput.textContent = '用户主动聚焦输入的新问题';
+    env.fakeDocument.dispatchEvent({
+      type: 'input',
+      target: lexicalInput,
+      composedPath: () => [lexicalInput, inputWrap, composerWrap, env.body],
+    });
+    await new Promise((r) => setTimeout(r, 240));
+
+    assert.equal(
+      ctrl.getStore().getById(n2.id).comment,
+      '第二条旧批注正文',
+      '8s 窗口内用户主动输入主框时，绝不可把新草稿覆盖旧批注'
+    );
+    assert.equal(
+      lexicalInput.textContent,
+      '用户主动聚焦输入的新问题',
+      '8s 窗口内用户主动输入主框时，绝不可清空主输入框的新草稿'
+    );
+    // 场景 3：停录后仅 120ms（仍在 240ms idle 静默窗内）用户通过快捷键重开宿主原生听写，Lexical 同步绝不可覆盖旧批注
+    ordFiber.memoizedProps.audioPhase = 'idle';
+    nativeMicBtn.setAttribute('aria-label', '录制语音备忘');
+    lexicalInput.textContent = '';
+    ctrl.openBlockEditor(env.p1);
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    lexicalInput.textContent = '停录前旧批注';
+    emitLexicalUpdate();
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    await new Promise((r) => setTimeout(r, 120));
+    ordFiber.memoizedProps.audioPhase = 'recording';
+    nativeMicBtn.setAttribute('aria-label', '停止录制');
+    lexicalInput.textContent = '120ms后新开听写内容';
+    emitLexicalUpdate(new Set(['audio-streaming-sync']));
+    await new Promise((r) => setTimeout(r, 240));
+    assert.equal(ctrl.getStore().getById(n1.id).comment, '第一条旧批注正文停录前旧批注', '停录 120ms 内重开原生听写绝不可覆盖旧批注');
+    assert.equal(lexicalInput.textContent, '120ms后新开听写内容', '停录 120ms 内重开原生听写绝不可清空主框');
+  } finally {
+    ctrl?.cleanup();
+    env.restore();
+  }
+});
+
+test('复审回归：录音中切换会话且旧会话麦克风按钮已卸载时，清理旧录音绝不误取消新会话正在进行的原生录音', () => {
+  const env = createAnnotatorDomEnv({ convId: 'conv-voice-switch-a' });
+  let ctrl = null;
+  try {
+    const rightGroup = env.sendBtn.parentElement;
+    const micBtnA = new env.FakeEl('button');
+    micBtnA.setAttribute('data-tooltip-id', 'input-send-button-record-tooltip');
+    micBtnA.setAttribute('aria-label', '录制语音备忘');
+    const fiberA = { memoizedProps: { audioPhase: 'idle' }, return: null };
+    micBtnA.__reactFiber$test = { memoizedProps: {}, return: fiberA };
+    micBtnA.addEventListener('click', () => {
+      if (fiberA.memoizedProps.audioPhase === 'idle') {
+        fiberA.memoizedProps.audioPhase = 'recording';
+        micBtnA.setAttribute('aria-label', '停止录制');
+      } else {
+        fiberA.memoizedProps.audioPhase = 'idle';
+        micBtnA.setAttribute('aria-label', '录制语音备忘');
+      }
+    });
+    rightGroup.appendChild(micBtnA);
+
+    ctrl = createDesktopAnnotatorController({
+      detectDarkTheme: () => false,
+      getLang: () => 'zh',
+      isEnabled: true,
+      storeFactory: () =>
+        createAnnotationStore({
+          readStorage: (k) => env.storageMap.get(k) ?? null,
+          writeStorage: (k, v) => env.storageMap.set(k, v),
+          removeStorage: (k) => env.storageMap.delete(k),
+        }),
+    });
+    ctrl.start();
+
+    // 在会话 A 启动批注语音录音
+    ctrl.openBlockEditor(env.p1);
+    const editorPop = env.body.querySelector('[data-ag-annot-editor="1"]');
+    editorPop.querySelector('[data-action="voice-note"]').click();
+    assert.equal(fiberA.memoizedProps.audioPhase, 'recording');
+
+    // 切换到会话 B：旧按钮 micBtnA 卸载，新会话 B 挂载新按钮 micBtnB 且已开始录音
+    env.convView.setAttribute('data-cascade-id', 'conv-voice-switch-b');
+    env.fakeWindow.location.pathname = '/c/conv-voice-switch-b';
+    micBtnA.remove();
+
+    const micBtnB = new env.FakeEl('button');
+    micBtnB.setAttribute('data-tooltip-id', 'input-send-button-record-tooltip');
+    micBtnB.setAttribute('aria-label', '停止录制');
+    let cancelBCalls = 0;
+    let clickBCalls = 0;
+    const fiberB = {
+      memoizedProps: {
+        audioPhase: 'recording',
+        cancelRecording() {
+          cancelBCalls += 1;
+          fiberB.memoizedProps.audioPhase = 'idle';
+        },
+      },
+      return: null,
+    };
+    micBtnB.__reactFiber$test = { memoizedProps: {}, return: fiberB };
+    micBtnB.addEventListener('click', () => {
+      clickBCalls += 1;
+    });
+    rightGroup.appendChild(micBtnB);
+
+    // 触发会话同步清理旧会话录音
+    ctrl.syncConversation();
+
+    assert.equal(cancelBCalls, 0, '旧会话按钮已卸载时，绝不可重新查 DOM 误调新会话 B 的 cancelRecording');
+    assert.equal(clickBCalls, 0, '旧会话按钮已卸载时，绝不可误点新会话 B 的录音按钮');
+    assert.equal(fiberB.memoizedProps.audioPhase, 'recording', '新会话 B 的录音状态应保持不受干扰');
   } finally {
     ctrl?.cleanup();
     env.restore();

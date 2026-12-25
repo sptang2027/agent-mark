@@ -7,12 +7,31 @@
     <a href="./README.zh-CN.md"><b>简体中文</b></a>
   </p>
   <p>
+    <a href="#4-套独立外观预览">外观预览</a> ·
     <a href="#安装方式">安装</a> ·
     <a href="#架构与多桌面端路线图">架构与路线图</a> ·
     <a href="#找--评--记三件套">找/评/记三件套</a> ·
     <a href="#跨插件共生与无损迁移">共生与迁移</a>
   </p>
 </div>
+
+<p align="center">
+  <img src="./docs/screenshots/theme-apollo.png" alt="agent-mark — 阿波罗主题零遮挡右侧批注面板、段内微条、顶栏 4 色块与底部本轮批注便签" width="100%" />
+  <br />
+  <sub><em>阿波罗主题实景预览（纯虚构演示数据）：段下编号批注微条、右侧零遮挡批注面板（含顶栏 4 色块外观切换）与底部「本轮批注便签」抽屉条。</em></sub>
+</p>
+
+---
+
+## 4 套独立外观预览
+
+无需任何其他插件，点击批注面板顶栏或底部便签抽屉顶栏的 **4 色块胶囊** 即可随时在 **阿波罗 / 薄荷 / 晴空 / 系统** 之间切换（全套浅/深色自适应）：
+
+| 阿波罗（Apollo · 暖银灰控制台） | 薄荷（Mint · 奶油纸与鼠尾草） |
+| :---: | :---: |
+| ![agent-mark 阿波罗主题](./docs/screenshots/theme-apollo.png) | ![agent-mark 薄荷主题](./docs/screenshots/theme-mint.png) |
+| **晴空（Sky · 象牙白与钴蓝）** | **系统（System · 浅/深色自适应）** |
+| ![agent-mark 晴空主题](./docs/screenshots/theme-sky.png) | ![agent-mark 系统主题](./docs/screenshots/theme-glass.png) |
 
 ---
 
@@ -42,7 +61,8 @@ AI 输出长篇方案、代码评审或调研报告时，在底部单一输入�
 | **找** | [**agent-finder**](https://github.com/sptang2027/agent-finder) | 右侧边缘鱼眼时间轴、压缩前完整历史找回、同项目跨对话全文检索 |
 | **评** | **agent-mark** *(本仓库)* | 跨桌面端 AI 长文零遮挡逐段/划词批注、语音镜像、附件与结构化汇总发送 |
 | **记** | [**seen-it**](https://github.com/sptang2027/seen-it) | 给 AI 用的本机媒体与文档记忆库，看过的内容不再反复重抓省 Token |
-| **底座** | [**agy-plus**](https://github.com/sptang2027/agy-plus) | 可选 Antigravity 桌面端中英文实时无损汉化与额度/上下文双环监测 |
+| **监测** | [**agy-plus**](https://github.com/sptang2027/agy-plus) | 可选 Antigravity 额度/上下文双环监测、Google AI Studio API 花费追踪与智能 `/compact` 提醒 |
+| **汉化** | [**agy-zh**](https://github.com/sptang2027/agy-zh) | 可选 Antigravity 桌面版与 IDE 中英文实时无损汉化 |
 
 ---
 

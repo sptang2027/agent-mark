@@ -7,12 +7,31 @@
     <a href="./README.zh-CN.md">简体中文</a>
   </p>
   <p>
+    <a href="#theme-showcase">Themes</a> ·
     <a href="#install">Install</a> ·
     <a href="#architecture--roadmap">Architecture &amp; Roadmap</a> ·
     <a href="#companion-trio-find--mark--remember">Find / Mark / Remember</a> ·
     <a href="#coexistence--migration">Coexistence &amp; Migration</a>
   </p>
 </div>
+
+<p align="center">
+  <img src="./docs/screenshots/theme-apollo.png" alt="agent-mark — Apollo theme non-occluding side annotation popover, inline note strip, 4-theme swatches, and session notes drawer" width="100%" />
+  <br />
+  <sub><em>Apollo theme preview (synthetic demo data): inline numbered note strip, non-occluding side editor with header 4-theme swatches, and bottom session notes bar.</em></sub>
+</p>
+
+---
+
+## Theme Showcase
+
+Switch between **4 standalone themes** (all light/dark adaptive) directly from the 4-dot swatch pill in the editor header or session-notes drawer — no companion plugin required:
+
+| Apollo (Warm Console) | Mint (Editorial Paper) |
+| :---: | :---: |
+| ![agent-mark Apollo theme](./docs/screenshots/theme-apollo.png) | ![agent-mark Mint theme](./docs/screenshots/theme-mint.png) |
+| **Sky (Ivory &amp; Cobalt)** | **System (Light / Dark Adaptive)** |
+| ![agent-mark Sky theme](./docs/screenshots/theme-sky.png) | ![agent-mark System theme](./docs/screenshots/theme-glass.png) |
 
 ---
 
@@ -42,7 +61,8 @@ Each tool is standalone and modular — install one or combine all three:
 | **Find** | [**agent-finder**](https://github.com/sptang2027/agent-finder) | Edge-reveal fisheye timeline, pre-compact history recovery &amp; cross-conversation full-text search |
 | **Mark** | **agent-mark** *(this repo)* | Non-occluding inline paragraph/selection annotations, voice mirroring, image/file attachments &amp; structured reply assembly |
 | **Remember** | [**seen-it**](https://github.com/sptang2027/seen-it) | Local AI memory for watched videos, docs, reference images &amp; repos so agents stop re-fetching |
-| **Hub** | [**agy-plus**](https://github.com/sptang2027/agy-plus) | Optional Antigravity UI hub (live EN/ZH toggle &amp; dual-ring quota/context monitor) |
+| **Monitor** | [**agy-plus**](https://github.com/sptang2027/agy-plus) | Optional Antigravity dual-ring quota/context monitor, Google AI Studio API spend tracker &amp; smart `/compact` reminders |
+| **Locale** | [**agy-zh**](https://github.com/sptang2027/agy-zh) | Optional real-time lossless Chinese/English UI localization for Antigravity Desktop &amp; IDE |
 
 ---
 

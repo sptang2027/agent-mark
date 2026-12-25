@@ -688,7 +688,79 @@
     return fiber;
   }
 
+  function findDshVoiceActivityRow() {
+    const input = findDshComposerEditableInput();
+    const scopes = [];
+    const card = input?.closest?.('[data-composer-card]') || document.querySelector?.('[data-composer-card]');
+    if (card) scopes.push(card);
+    const mainComposer = findDshMainComposerContainer();
+    if (mainComposer && !scopes.includes(mainComposer)) scopes.push(mainComposer);
+    if (typeof document !== 'undefined') scopes.push(document);
+
+    for (const scope of scopes) {
+      if (!scope || !scope.querySelectorAll) continue;
+      let rows = [];
+      try {
+        rows = Array.from(scope.querySelectorAll('[data-voice-activity]'));
+      } catch {
+        rows = [];
+      }
+      for (const row of rows) {
+        if (!row || row.closest?.(DSH_OWN_UI_SELECTOR)) continue;
+        if (row.closest?.(DSH_ADAPTER_SELECTORS.nonMainComposer)) continue;
+        if (isElVisible(row)) return row;
+      }
+    }
+    return null;
+  }
+
+  function isDshVoiceCancelBtn(btn) {
+    if (!btn) return false;
+    const label = `${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`;
+    if (/(?:取消|丢弃|cancel|discard)/i.test(label)) return true;
+    try {
+      if (btn.querySelector?.('svg[data-icon*="close"], svg[class*="close"]')) return true;
+    } catch {}
+    return false;
+  }
+
+  function findDshVoiceStopButton(activityRow) {
+    if (!activityRow || !activityRow.querySelectorAll) return null;
+    const buttons = Array.from(activityRow.querySelectorAll('button'));
+    for (const btn of buttons) {
+      if (!btn || btn.closest?.(DSH_OWN_UI_SELECTOR) || !isElVisible(btn)) continue;
+      if (isDshVoiceCancelBtn(btn)) continue;
+      const label = `${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`;
+      if (/(?:停止|结束|完成|stop|finish)/i.test(label)) return btn;
+      try {
+        if (btn.querySelector?.('svg[data-icon*="stop"], svg[class*="stop"]')) return btn;
+      } catch {}
+    }
+    return null;
+  }
+
+  function findDshVoiceCancelButton(activityRow) {
+    if (!activityRow || !activityRow.querySelectorAll) return null;
+    const buttons = Array.from(activityRow.querySelectorAll('button'));
+    for (const btn of buttons) {
+      if (!btn || btn.closest?.(DSH_OWN_UI_SELECTOR) || !isElVisible(btn)) continue;
+      if (isDshVoiceCancelBtn(btn)) return btn;
+    }
+    return null;
+  }
+
   function findDshNativeVoiceButton() {
+    // Active DSH VoiceInput unmounts .pn0E2q_trigger and mounts [data-voice-activity] captureRow
+    const activityRow = findDshVoiceActivityRow();
+    if (activityRow) {
+      const stopBtn = findDshVoiceStopButton(activityRow);
+      if (stopBtn) return stopBtn;
+      const phase = String(activityRow.getAttribute?.('data-voice-activity') || '').trim().toLowerCase();
+      if (phase === 'recording' || phase === 'requesting' || phase === 'transcribing') {
+        return null;
+      }
+    }
+
     const input = findDshComposerEditableInput();
     const scope =
       input?.closest?.('[data-composer-card]') ||
@@ -698,10 +770,12 @@
 
     try {
       const directNodes = scope.querySelectorAll(
-        'button[aria-label*="开始录音"], button[aria-label*="停止录音"], button[class*="pn0E2q_trigger"]'
+        'button[aria-label*="开始录音"], button[aria-label*="停止并识别"], button[aria-label*="停止录音"], button[aria-label*="完成录音"], button[aria-label*="结束录音"], button[class*="pn0E2q_trigger"]'
       );
       for (const btn of directNodes) {
         if (!btn || btn.closest?.(DSH_OWN_UI_SELECTOR)) continue;
+        const aria = `${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`;
+        if (/(?:停止生成|停止响应|停止任务|取消生成|发送|stop generating|stop response|stop task|send)/i.test(aria)) continue;
         if (isElVisible(btn)) return btn;
       }
     } catch {}
@@ -712,7 +786,7 @@
       if (!isElVisible(btn)) continue;
       const aria = String(btn.getAttribute?.('aria-label') || '');
       const cls = typeof btn.className === 'string' ? btn.className : String(btn.getAttribute?.('class') || '');
-      if (/(?:开始录音|停止录音|结束录音|start recording|stop recording)/i.test(aria) || cls.includes('pn0E2q_trigger')) {
+      if (/(?:开始录音|停止并识别|停止录音|完成录音|结束录音|start recording|stop recording)/i.test(aria) || cls.includes('pn0E2q_trigger')) {
         return btn;
       }
     }
@@ -796,6 +870,34 @@
 
   function getDshNativeVoiceActions(btn) {
     const out = { audioPhase: null, cancelRecording: null, stopRecording: null, startRecording: null };
+    // Check live [data-voice-activity] row BEFORE bailing on a disconnected start button reference
+    const activityRow = findDshVoiceActivityRow();
+    if (activityRow) {
+      const phase = String(activityRow.getAttribute?.('data-voice-activity') || '').trim().toLowerCase();
+      if (phase === 'requesting' || phase === 'recording') {
+        out.audioPhase = 'recording';
+      } else if (phase === 'transcribing' || phase === 'finalizing' || phase === 'processing') {
+        out.audioPhase = 'finalizing';
+      } else if (phase === 'feedback' || phase === 'idle') {
+        out.audioPhase = 'idle';
+      }
+      const stopBtn = findDshVoiceStopButton(activityRow);
+      const cancelBtn = findDshVoiceCancelButton(activityRow);
+      if (stopBtn) {
+        out.stopRecording = () => stopBtn.click();
+      } else if (phase === 'requesting' && cancelBtn) {
+        out.stopRecording = () => cancelBtn.click();
+      }
+      if (cancelBtn) {
+        out.cancelRecording = () => cancelBtn.click();
+      }
+      readDshVoiceFiberState(stopBtn || cancelBtn || activityRow, out);
+      if (!out.cancelRecording && out.stopRecording) {
+        out.cancelRecording = out.stopRecording;
+      }
+      return out;
+    }
+
     if (btn && btn.isConnected === false) return out;
     const targetBtn = btn || findDshNativeVoiceButton();
     if (targetBtn) {
@@ -803,7 +905,7 @@
     }
     if (out.audioPhase === null && targetBtn) {
       const label = `${targetBtn.getAttribute?.('aria-label') || ''} ${targetBtn.getAttribute?.('title') || ''}`;
-      if (/(?:停止|结束|stop)/i.test(label) || targetBtn.getAttribute?.('aria-pressed') === 'true' || targetBtn.getAttribute?.('data-active') === 'true') {
+      if (/(?:停止|结束|完成|stop)/i.test(label) || targetBtn.getAttribute?.('aria-pressed') === 'true' || targetBtn.getAttribute?.('data-active') === 'true') {
         out.audioPhase = 'recording';
       } else if (/(?:转写|识别中|transcrib|finaliz|process)/i.test(label)) {
         out.audioPhase = 'finalizing';
@@ -818,9 +920,17 @@
   }
 
   function isDshNativeVoiceRecording(btn) {
+    const activityRow = findDshVoiceActivityRow();
+    if (activityRow) {
+      const phase = String(activityRow.getAttribute?.('data-voice-activity') || '').trim().toLowerCase();
+      if (phase === 'recording' || phase === 'requesting') return true;
+      if (phase === 'transcribing' || phase === 'finalizing' || phase === 'processing' || phase === 'feedback' || phase === 'idle') {
+        return false;
+      }
+    }
     if (!btn || btn.isConnected === false) return false;
     const label = `${btn.getAttribute?.('aria-label') || ''} ${btn.getAttribute?.('title') || ''}`;
-    if (/(?:停止|结束|stop)/i.test(label)) return true;
+    if (/(?:停止|结束|完成|stop)/i.test(label)) return true;
     if (btn.getAttribute?.('aria-pressed') === 'true') return true;
     if (btn.getAttribute?.('data-active') === 'true' || btn.getAttribute?.('data-recording') === 'true') return true;
     const actions = getDshNativeVoiceActions(btn);

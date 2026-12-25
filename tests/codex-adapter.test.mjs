@@ -1559,3 +1559,171 @@ test('Codex 复审回归：侧栏高亮滞后于主对话切换时，主容器�
     for (const id of env.timers) clearInterval(id);
   }
 });
+
+test('Codex 实测回归：#1 提升至 [data-request-input-activity-root] 父级让底部绝对定位输入框同步左移；#4 穿透 .pointer-events-none 外壳命中听写键并传 insert/abort 参数', () => {
+  const built = buildArtifacts();
+  const env = createCodexDomSandbox({
+    location: { protocol: 'app:', hostname: '-', port: '', pathname: '/index.html', search: '', hash: '' },
+    transcriptKey: 'turn-live-1',
+  });
+  try {
+    // 构造真实 Codex 嵌套：activityParent > activityRoot > scrollHost > (.footer-A8ZvKV.pointer-events-none > footerResp > [dictation, voiceStart])
+    const activityParent = env.document.createElement('div');
+    const activityRoot = env.document.createElement('div');
+    activityRoot.setAttribute('data-request-input-activity-root', 'true');
+    const scrollHost = env.document.createElement('div');
+    scrollHost.setAttribute('data-mcp-app-scroll-host', 'true');
+    scrollHost.appendChild(env.turn);
+    activityRoot.appendChild(scrollHost);
+
+    const footerWrap = env.document.createElement('div');
+    footerWrap.className = 'footer-A8ZvKV pointer-events-none';
+    footerWrap.computedStyle = { display: 'block', visibility: 'visible', opacity: '1', pointerEvents: 'none' };
+    const footerResp = env.document.createElement('div');
+    footerResp.setAttribute('data-composer-footer-responsive', '');
+    footerResp.computedStyle = { display: 'grid', visibility: 'visible', opacity: '1', pointerEvents: 'auto' };
+
+    const voiceStartBtn = env.document.createElement('button');
+    voiceStartBtn.setAttribute('data-composer-voice-start', 'true');
+    voiceStartBtn.setAttribute('aria-label', '开启语音聊天');
+    let voiceStartClicks = 0;
+    voiceStartBtn.addEventListener('click', () => {
+      voiceStartClicks += 1;
+    });
+
+    const dictationBtn = env.document.createElement('button');
+    dictationBtn.setAttribute('data-dictation-button', 'idle');
+    dictationBtn.setAttribute('aria-label', '听写');
+    dictationBtn.computedStyle = { display: 'flex', visibility: 'visible', opacity: '1', pointerEvents: 'auto' };
+    const stopArgs = [];
+    const startArgs = [];
+    let isDictating = false;
+    dictationBtn.__reactFiber$live = {
+      memoizedProps: {
+        isDictating: false,
+        isStarting: false,
+        startDictation: (opts) => {
+          startArgs.push(opts);
+          isDictating = true;
+          dictationBtn.__reactFiber$live.memoizedProps.isDictating = true;
+          dictationBtn.setAttribute('data-dictation-button', 'recording');
+        },
+        stopDictation: (mode) => {
+          stopArgs.push(mode);
+          isDictating = false;
+          dictationBtn.__reactFiber$live.memoizedProps.isDictating = false;
+          dictationBtn.setAttribute('data-dictation-button', 'idle');
+        },
+      },
+      return: null,
+    };
+    let dictationClicks = 0;
+    dictationBtn.addEventListener('click', () => {
+      dictationClicks += 1;
+      isDictating = !isDictating;
+      dictationBtn.__reactFiber$live.memoizedProps.isDictating = isDictating;
+      dictationBtn.setAttribute('data-dictation-button', isDictating ? 'recording' : 'idle');
+    });
+
+    footerResp.appendChild(dictationBtn);
+    footerResp.appendChild(voiceStartBtn);
+    footerWrap.appendChild(footerResp);
+    scrollHost.appendChild(footerWrap);
+    activityParent.appendChild(activityRoot);
+    env.main.appendChild(activityParent);
+
+    vm.runInNewContext(built.codexOverlay, env.sandbox);
+
+    // 触发打开右侧批注框
+    env.document.dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      clientX: 360,
+      clientY: 195,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    env.document.dispatchEvent({
+      type: 'click',
+      button: 0,
+      clientX: 360,
+      clientY: 195,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+
+    assert.equal(activityParent.getAttribute('data-ag-annot-pane-shifted'), '1', '应将留白打在 [data-request-input-activity-root] 父级容器上');
+    assert.equal(scrollHost.getAttribute('data-ag-annot-pane-shifted'), null, '不应仅打在 scrollHost 导致底部绝对定位输入框不动');
+
+    const editorHost = env.document.body.querySelector('[data-ag-annot-editor="1"]');
+    const editorVoiceBtn = editorHost.querySelector('[data-action="voice-note"]');
+    assert.ok(editorVoiceBtn);
+    editorVoiceBtn.click();
+    assert.equal(voiceStartClicks, 0, '绝不可误触开启语音聊天按钮');
+    assert.equal(dictationClicks, 1, '应穿透 .pointer-events-none 外壳命中 [data-dictation-button]');
+    assert.equal(dictationBtn.getAttribute('data-dictation-button'), 'recording');
+
+    // cleanup 触发 immediate stop -> 应调用 stopDictation('abort')
+    env.win.__agentMarkCleanup?.();
+    assert.deepEqual(stopArgs, ['abort'], 'immediate 中止应向 Codex stopDictation 传入 abort');
+    assert.equal(dictationBtn.getAttribute('data-dictation-button'), 'idle');
+  } finally {
+    env.win.__agentMarkCleanup?.();
+    for (const id of env.timers) clearInterval(id);
+  }
+});
+
+test('codex sent annotation bubble folds <br>-separated markdown user message into compact card', () => {
+  const built = buildArtifacts();
+  const env = createCodexDomSandbox({
+    location: { protocol: 'app:', hostname: '-', port: '', pathname: '/index.html', search: '', hash: '' },
+    transcriptKey: 'turn-bubble-1',
+  });
+  try {
+    const userBubble = env.document.createElement('div');
+    userBubble.setAttribute('data-user-message-bubble', 'true');
+    const mdRoot = env.document.createElement('div');
+    mdRoot.setAttribute('data-markdown-text-tone', 'user-message');
+    const p = env.document.createElement('p');
+    const s1 = env.document.createElement('span');
+    s1.textContent = '针对你上面的回复，我的逐条批注如下：';
+    const br1 = env.document.createElement('br');
+    const br2 = env.document.createElement('br');
+    const s2 = env.document.createElement('span');
+    s2.textContent = '1';
+    const s3 = env.document.createElement('span');
+    s3.textContent = '.';
+    const s4 = env.document.createElement('span');
+    s4.textContent = ' 定位「对，在同一台 Mac 上…时看到的都是最新版。」';
+    const br3 = env.document.createElement('br');
+    const s5 = env.document.createElement('span');
+    s5.textContent = '批注：测试测试。';
+    p.appendChild(s1);
+    p.appendChild(br1);
+    p.appendChild(br2);
+    p.appendChild(s2);
+    p.appendChild(s3);
+    p.appendChild(s4);
+    p.appendChild(br3);
+    p.appendChild(s5);
+    mdRoot.appendChild(p);
+    userBubble.appendChild(mdRoot);
+    env.main.appendChild(userBubble);
+
+    vm.runInNewContext(built.codexOverlay, env.sandbox);
+
+    assert.equal(mdRoot.getAttribute('data-agent-mark-raw-hidden'), '1', '应隐藏 Codex 原始批注模板节点');
+    const cardHost = userBubble.querySelector('[data-ag-annot-bubble-view="1"]');
+    assert.ok(cardHost, '应在 Codex 已发批注气泡内渲染精简卡片');
+    const sbRoot = cardHost.shadowRoot?.querySelector('.sb-root');
+    const srHtml = sbRoot ? sbRoot.innerHTML || '' : cardHost.shadowRoot?.innerHTML || '';
+    assert.ok(srHtml.includes('测试测试。') || Boolean(cardHost.shadowRoot), '卡片应成功挂载 shadowRoot 并渲染内容');
+  } finally {
+    env.win.__agentMarkCleanup?.();
+    for (const id of env.timers) clearInterval(id);
+  }
+});

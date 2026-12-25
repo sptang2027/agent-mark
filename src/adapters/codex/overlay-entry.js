@@ -56,7 +56,7 @@
       '[data-side-panel-composer], [data-testid="side-question-tab-content"], [data-testid="subagent-tab-composer"], [data-testid="voice-dock-composer"]',
     aiResponse: `${CODEX_ASSISTANT_EXPLICIT_SELECTOR}, ${CODEX_SEARCH_UNIT_SELECTOR}, ${CODEX_TRANSCRIPT_SELECTOR}`,
     userMessage: CODEX_USER_BUBBLE_SELECTOR,
-    userMessageQuotable: '[data-content-search-unit-key], [data-markdown-text-style], p',
+    userMessageQuotable: '[data-markdown-text-tone="user-message"], [data-content-search-unit-key], [data-markdown-text-style], p',
     composerFooter: '[data-composer-footer], [data-composer-input]',
     conversationView: 'main, [role="main"]',
     blockTags: 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, tr',
@@ -476,7 +476,7 @@
 
   function isCodexPaneVisible(el) {
     if (!el || !el.isConnected) return false;
-    if (el.closest?.('.invisible, .pointer-events-none, [hidden], [aria-hidden="true"]')) return false;
+    if (el.closest?.('.invisible, [hidden], [aria-hidden="true"]')) return false;
     try {
       if (typeof window.getComputedStyle === 'function') {
         let cur = el;
@@ -485,8 +485,8 @@
           if (
             cs?.display === 'none' ||
             cs?.visibility === 'hidden' ||
-            cs?.pointerEvents === 'none' ||
-            cs?.opacity === '0'
+            cs?.opacity === '0' ||
+            (d === 0 && cs?.pointerEvents === 'none')
           ) {
             return false;
           }
@@ -580,6 +580,7 @@
       return null;
     }
     return (
+      container.querySelector?.('[data-markdown-text-tone="user-message"]') ||
       container.querySelector?.('[data-content-search-unit-key]') ||
       container.querySelector?.('[data-markdown-text-style]') ||
       container
@@ -618,17 +619,17 @@
   function findCodexMainComposerContainer() {
     const input = findCodexComposerEditableInput();
     if (!input) {
-      const direct = document.querySelector?.('[data-composer-input]');
+      const direct = document.querySelector?.('[data-codex-composer-root], [data-composer-footer-responsive], [data-composer-input]');
       return direct && !direct.closest?.(CODEX_OWN_UI_SELECTOR) ? direct : null;
     }
     const form = input.closest?.('form');
     if (form && !form.closest?.(CODEX_OWN_UI_SELECTOR)) return form;
-    const surface = input.closest?.('[data-composer-surface], [data-composer-container]');
-    if (surface && !surface.closest?.(CODEX_OWN_UI_SELECTOR)) return surface;
+    const explicit = input.closest?.('[data-codex-composer-root], [data-composer-body], [data-composer-footer-responsive], [data-composer-surface], [data-composer-container]');
+    if (explicit && !explicit.closest?.(CODEX_OWN_UI_SELECTOR)) return explicit;
     const composerInput = input.closest?.('[data-composer-input]');
     if (composerInput) {
       let cur = composerInput;
-      for (let depth = 0; depth < 3 && cur?.parentElement; depth += 1) {
+      for (let depth = 0; depth < 6 && cur?.parentElement && cur !== document.body; depth += 1) {
         if (cur.querySelector?.('button')) return cur;
         cur = cur.parentElement;
       }
@@ -720,15 +721,36 @@
     return scope;
   }
 
+  function elevateCodexPaneForFooter(el) {
+    if (!el) return el;
+    try {
+      const activityRoot = el.closest?.('[data-request-input-activity-root]');
+      const parent = activityRoot?.parentElement;
+      if (
+        parent &&
+        parent !== document.body &&
+        parent !== document.documentElement &&
+        !isInSidebarOrOwnUi(parent) &&
+        !parent.querySelector?.('aside, [data-app-action-sidebar-thread-row]') &&
+        isCodexPaneVisible(parent)
+      ) {
+        return parent;
+      }
+    } catch {}
+    return el;
+  }
+
   function findCodexChatPaneElement() {
     try {
       // 1. Prefer visible scroll host containers (real Codex Desktop: [data-mcp-app-scroll-host="true"] / .thread-scroll-container)
+      //    Elevate to [data-request-input-activity-root].parentElement when present so BOTH transcript and
+      //    position:absolute bottom composer (.footer-A8ZvKV / [data-thread-scroll-footer]) shift left together.
       const scrollHosts = Array.from(
         document.querySelectorAll?.('[data-mcp-app-scroll-host="true"], .thread-scroll-container') || []
       ).filter((el) => el && !isInSidebarOrOwnUi(el) && isCodexPaneVisible(el));
       if (scrollHosts.length > 0) {
         const withTranscript = scrollHosts.find((el) => Boolean(el.querySelector?.(CODEX_TRANSCRIPT_SELECTOR)));
-        return withTranscript || scrollHosts[0];
+        return elevateCodexPaneForFooter(withTranscript || scrollHosts[0]);
       }
 
       // 2. Walk up from visible transcript up to 16 levels, preferring visible main[data-app-shell-main-surface] or scroll containers
@@ -739,7 +761,9 @@
         let fallbackVisibleMain = null;
         for (let depth = 0; depth < 16 && cur && cur !== document.body; depth += 1) {
           if (isCodexPaneVisible(cur) && !isInSidebarOrOwnUi(cur)) {
-            if (cur.matches?.('[data-mcp-app-scroll-host="true"], .thread-scroll-container')) return cur;
+            if (cur.matches?.('[data-mcp-app-scroll-host="true"], .thread-scroll-container')) {
+              return elevateCodexPaneForFooter(cur);
+            }
             if (cur.matches?.('main[data-app-shell-main-surface]')) return cur;
             try {
               const style = typeof window.getComputedStyle === 'function' ? window.getComputedStyle(cur) : null;
@@ -833,18 +857,26 @@
             out.isTranscribing = Boolean(props.isTranscribing || props.isFinalizing);
           }
           if (!out.stopRecording) {
-            if (typeof props.stopDictation === 'function') out.stopRecording = props.stopDictation;
-            else if (typeof props.onStopDictation === 'function') out.stopRecording = props.onStopDictation;
+            if (typeof props.stopDictation === 'function') {
+              const rawStop = props.stopDictation;
+              out.stopRecording = () => rawStop('insert');
+              if (!out.cancelRecording) {
+                out.cancelRecording = () => rawStop('abort');
+              }
+            } else if (typeof props.onStopDictation === 'function') out.stopRecording = props.onStopDictation;
             else if (typeof props.stopRecording === 'function') out.stopRecording = props.stopRecording;
           }
-          if (!out.cancelRecording) {
-            if (typeof props.cancelDictation === 'function') out.cancelRecording = props.cancelDictation;
-            else if (typeof props.onCancelDictation === 'function') out.cancelRecording = props.onCancelDictation;
-            else if (typeof props.cancelRecording === 'function') out.cancelRecording = props.cancelRecording;
-          }
+          if (typeof props.cancelDictation === 'function') out.cancelRecording = props.cancelDictation;
+          else if (!out.cancelRecording && typeof props.onCancelDictation === 'function') out.cancelRecording = props.onCancelDictation;
+          else if (!out.cancelRecording && typeof props.cancelRecording === 'function') out.cancelRecording = props.cancelRecording;
           if (!out.startRecording) {
-            if (typeof props.startDictation === 'function') out.startRecording = props.startDictation;
-            else if (typeof props.onStartDictation === 'function') out.startRecording = props.onStartDictation;
+            if (typeof props.startDictation === 'function') {
+              const rawStart = props.startDictation;
+              out.startRecording = () =>
+                rawStart({
+                  buttonActivatedAtMs: typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now(),
+                });
+            } else if (typeof props.onStartDictation === 'function') out.startRecording = props.onStartDictation;
             else if (typeof props.startRecording === 'function') out.startRecording = props.startRecording;
           }
           if (out.isDictating !== null && out.stopRecording) break;
@@ -861,7 +893,7 @@
 
   function isCodexDictationIdleAttr(normalized) {
     if (!normalized) return false;
-    return /(?:^|[\s_-])(?:idle|ready|stopped|inactive|off|false)(?:$|[\s_-])/.test(normalized);
+    return /(?:^|[\s_-])(?:idle|ready|stopped|inactive|off|false|retry)(?:$|[\s_-])/.test(normalized);
   }
 
   function getCodexNativeVoiceActions(btn) {

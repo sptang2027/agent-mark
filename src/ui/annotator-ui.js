@@ -6925,6 +6925,71 @@ export function createDesktopAnnotatorController({
     }
   }
 
+  function readRawBubbleText(el) {
+    if (!el) return '';
+    const childNodes = el.childNodes;
+    if (!childNodes || !childNodes.length) {
+      return String(el.textContent || '');
+    }
+    const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
+    function hasElementTag(node) {
+      const children = node?.childNodes;
+      if (!children || !children.length) return false;
+      for (const ch of children) {
+        if (ch && ch.nodeType === 1) return true;
+      }
+      return false;
+    }
+    if (!hasElementTag(el)) {
+      return String(el.textContent || '');
+    }
+    function walk(node) {
+      if (!node) return '';
+      if (node.nodeType === 3) return String(node.nodeValue || '');
+      if (node.nodeType !== 1) return '';
+      const tag = String(node.tagName || '').toUpperCase();
+      if (tag === 'BR') return '\n';
+      if (tag === 'SCRIPT' || tag === 'STYLE') return '';
+      const children = node.childNodes || [];
+      if (!children.length) return String(node.textContent || '');
+      let out = '';
+      let prevWasBlock = false;
+      for (const ch of children) {
+        if (!ch) continue;
+        if (ch.nodeType === 1) {
+          const chTag = String(ch.tagName || '').toUpperCase();
+          const isBlock = BLOCK_TAGS.has(chTag);
+          let part = walk(ch);
+          if (chTag === 'BLOCKQUOTE') {
+            part = part
+              .replace(/^\n+|\n+$/g, '')
+              .split('\n')
+              .map((line) => (line.trim() ? `> ${line}` : '>'))
+              .join('\n');
+          }
+          if (isBlock && out && !out.endsWith('\n\n')) {
+            if (prevWasBlock) {
+              out = out.replace(/\n$/, '') + '\n\n';
+            } else if (!out.endsWith('\n')) {
+              out += '\n';
+            }
+          }
+          out += part;
+          prevWasBlock = isBlock;
+        } else if (ch.nodeType === 3) {
+          const val = String(ch.nodeValue || '');
+          if (prevWasBlock && val.trim() && out && !out.endsWith('\n\n')) {
+            out = out.replace(/\n$/, '') + '\n\n';
+          }
+          out += val;
+          if (val.trim()) prevWasBlock = false;
+        }
+      }
+      return out;
+    }
+    return walk(el);
+  }
+
   function enhanceSentAnnotationBubbles() {
     if (!mounted || !enabled || !store || typeof store.parseFormattedMessage !== 'function') {
       if (!enabled) restoreSentAnnotationBubbles();
@@ -6954,7 +7019,10 @@ export function createDesktopAnnotatorController({
       if (!rawEl || rawEl.closest?.('[data-ag-zh-ui="1"]') || seenRawEls.has(rawEl)) continue;
       seenRawEls.add(rawEl);
 
-      const rawText = String(rawEl.textContent || '');
+      const rawText =
+        typeof adapter?.readUserMessageRawText === 'function'
+          ? String(adapter.readUserMessageRawText(rawEl) || '')
+          : readRawBubbleText(rawEl);
       const parsed = store.parseFormattedMessage(rawText);
       const existing = enhancedBubbleViews.get(rawEl);
 
@@ -7716,10 +7784,29 @@ export function createDesktopAnnotatorController({
       const initialDelay = filesToAttach.length > 0 ? 180 : 0;
       if (initialDelay > 0) {
         submitRetryTimer = setTimeout(() => dispatchSubmit(0), initialDelay);
-      } else if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => dispatchSubmit(0));
-      } else {
-        submitRetryTimer = setTimeout(() => dispatchSubmit(0), 16);
+        return;
+      }
+      let fired = false;
+      let rafId = null;
+      const runOnce = () => {
+        if (fired) return;
+        fired = true;
+        if (submitRetryTimer) {
+          clearTimeout(submitRetryTimer);
+          submitRetryTimer = null;
+        }
+        if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+          try {
+            cancelAnimationFrame(rafId);
+          } catch {}
+          rafId = null;
+        }
+        dispatchSubmit(0);
+      };
+      // Race rAF against a 40ms timer so submit still fires when Electron/Chromium pauses rAF frames
+      submitRetryTimer = setTimeout(runOnce, 40);
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(runOnce);
       }
     };
 

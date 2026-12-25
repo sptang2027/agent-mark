@@ -1724,3 +1724,89 @@ test('DSH 复审回归：外层 body/壳层存在共享 data-session-id 时，�
     for (const id of env.timers) clearInterval(id);
   }
 });
+
+test('DSH 实测回归：#5 开始录音后 .pn0E2q_trigger 卸载并挂载 [data-voice-activity="recording"]，再次点击批注框麦克风直接点击「停止并识别」结束录音', () => {
+  const built = buildArtifacts();
+  const env = createDshDomSandbox({
+    location: { protocol: 'dsh-app:', hostname: 'app', port: '', pathname: '/', search: '', hash: '' },
+    sessionAttr: 'dsh_voice_lifecycle_1',
+  });
+  try {
+    let startClicks = 0;
+    let stopClicks = 0;
+    let cancelClicks = 0;
+
+    const startBtn = env.document.createElement('button');
+    startBtn.className = 'btn pn0E2q_trigger';
+    startBtn.setAttribute('aria-label', '开始录音');
+
+    const activityRow = env.document.createElement('div');
+    activityRow.setAttribute('data-voice-activity', 'recording');
+    const cancelBtn = env.document.createElement('button');
+    cancelBtn.setAttribute('aria-label', '取消');
+    cancelBtn.addEventListener('click', () => {
+      cancelClicks += 1;
+      activityRow.remove();
+      env.composerFooter.appendChild(startBtn);
+    });
+    const stopBtn = env.document.createElement('button');
+    stopBtn.setAttribute('aria-label', '停止并识别');
+    stopBtn.addEventListener('click', () => {
+      stopClicks += 1;
+      activityRow.setAttribute('data-voice-activity', 'transcribing');
+    });
+    activityRow.appendChild(cancelBtn);
+    activityRow.appendChild(stopBtn);
+
+    startBtn.addEventListener('click', () => {
+      startClicks += 1;
+      startBtn.remove();
+      activityRow.setAttribute('data-voice-activity', 'recording');
+      env.composerFooter.appendChild(activityRow);
+    });
+    env.composerFooter.appendChild(startBtn);
+
+    vm.runInNewContext(built.dshOverlay, env.sandbox);
+
+    env.document.dispatchEvent({
+      type: 'pointerdown',
+      button: 0,
+      clientX: 150,
+      clientY: 190,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    env.document.dispatchEvent({
+      type: 'click',
+      button: 0,
+      clientX: 150,
+      clientY: 190,
+      target: env.assistantP1,
+      composedPath: () => [env.assistantP1],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+
+    const editorHost = env.document.body.querySelector('[data-ag-annot-editor="1"]');
+    const editorVoiceBtn = editorHost.querySelector('[data-action="voice-note"]');
+    assert.ok(editorVoiceBtn);
+
+    // 第一次点击：唤醒 DSH 开始录音（startBtn 卸载，captureRow 挂载）
+    editorVoiceBtn.click();
+    assert.equal(startClicks, 1);
+    assert.equal(startBtn.isConnected, false);
+    assert.equal(activityRow.isConnected, true);
+    assert.equal(editorVoiceBtn.classList.contains('is-recording'), true);
+
+    // 第二次点击：直接点击 captureRow 里的「停止并识别」，绝不误点「取消」
+    editorVoiceBtn.click();
+    assert.equal(stopClicks, 1, '再次点击批注框麦克风应直接点击「停止并识别」');
+    assert.equal(cancelClicks, 0, '普通停止绝不应误点「取消」');
+    assert.equal(activityRow.getAttribute('data-voice-activity'), 'transcribing');
+  } finally {
+    env.win.__agentMarkCleanup?.();
+    for (const id of env.timers) clearInterval(id);
+  }
+});

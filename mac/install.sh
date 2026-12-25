@@ -16,22 +16,53 @@ LOG_DIR="$ROOT/logs"
 say() { printf '%s\n' "$*"; }
 die() { printf '\n❌ Error: %s\n' "$*" >&2; exit 1; }
 
-say "== agent-mark Installer (macOS · Antigravity Desktop) =="
+say "== agent-mark Installer (macOS · Antigravity / Codex / DeepSeek Harness) =="
 
 # 1) Platform check
 if [[ "$(uname -s)" != "Darwin" ]]; then
   die "agent-mark currently supports macOS only (detected: $(uname -s))."
 fi
 
-# 2) Locate Antigravity.app
-APP_DIR=""
+# 2) Locate supported desktop clients (Antigravity Desktop, Codex Desktop, and/or DeepSeek Harness Desktop)
+AGY_APP_DIR=""
 for _d in "/Applications/Antigravity.app" "$HOME/Applications/Antigravity.app"; do
-  if [[ -d "$_d" ]]; then APP_DIR="$_d"; break; fi
+  if [[ -d "$_d" ]]; then AGY_APP_DIR="$_d"; break; fi
 done
-if [[ -z "$APP_DIR" ]]; then
-  die "Could not find Antigravity.app in /Applications or ~/Applications."
+
+CODEX_APP_DIR=""
+for _d in "/Applications/ChatGPT.app" "$HOME/Applications/ChatGPT.app"; do
+  if [[ -d "$_d" ]]; then
+    if [[ -d "$_d/Contents/Frameworks/Codex Framework.framework" ]]; then
+      CODEX_APP_DIR="$_d"
+      break
+    fi
+    if [[ -f "$_d/Contents/Info.plist" ]]; then
+      _bid="$(plutil -extract CFBundleIdentifier raw "$_d/Contents/Info.plist" 2>/dev/null || true)"
+      if [[ "$_bid" == "com.openai.codex" ]]; then
+        CODEX_APP_DIR="$_d"
+        break
+      fi
+    fi
+  fi
+done
+
+DSH_APP_DIR=""
+for _d in "/Applications/DeepSeek Harness.app" "$HOME/Applications/DeepSeek Harness.app"; do
+  if [[ -d "$_d" && -f "$_d/Contents/Info.plist" ]]; then
+    _bid="$(plutil -extract CFBundleIdentifier raw "$_d/Contents/Info.plist" 2>/dev/null || true)"
+    if [[ "$_bid" == "com.deepseek.dsh" ]]; then
+      DSH_APP_DIR="$_d"
+      break
+    fi
+  fi
+done
+
+if [[ -z "$AGY_APP_DIR" && -z "$CODEX_APP_DIR" && -z "$DSH_APP_DIR" ]]; then
+  die "Could not find Antigravity.app, Codex Desktop (ChatGPT.app / com.openai.codex), or DeepSeek Harness.app (com.deepseek.dsh) in /Applications or ~/Applications."
 fi
-say "✅ Found Antigravity Desktop: $APP_DIR"
+[[ -n "$AGY_APP_DIR" ]] && say "✅ Found Antigravity Desktop: $AGY_APP_DIR"
+[[ -n "$CODEX_APP_DIR" ]] && say "✅ Found Codex Desktop: $CODEX_APP_DIR"
+[[ -n "$DSH_APP_DIR" ]] && say "✅ Found DeepSeek Harness Desktop: $DSH_APP_DIR"
 
 # 3) Node.js 22+
 NODE_BIN="$(command -v node || true)"
@@ -111,10 +142,10 @@ say ""
 say "🎉 Installation complete!"
 say ""
 say "Good to know:"
-say "  · Antigravity.app was NOT modified (original Google code signature intact)."
-say "  · On cold launch via the original icon, Antigravity automatically restarts once within 3–10 seconds so the daemon can attach over local loopback CDP."
-say "  · Coexists seamlessly with AGY Plus & agent-finder (shared relaunch lock + automatic search-to-annotate bridge)."
-say "  · Click any AI paragraph or highlight text to annotate; switch between Apollo / Mint / Sky / Glass right in the popover or notes drawer header."
+say "  · Antigravity.app, Codex Desktop (ChatGPT.app), and DeepSeek Harness.app were NOT modified (original code signatures intact)."
+say "  · On cold launch via the original icon, the daemon automatically restarts the app once within 3–10 seconds with --remote-debugging-port=0 so it can attach over local loopback CDP."
+say "  · Coexists seamlessly with AGY Plus & agent-finder (shared relaunch locks + automatic search-to-annotate bridge)."
+say "  · Click any AI paragraph or highlight text to annotate; switch between Apollo / Mint / Sky / System right in the popover or notes drawer header."
 say ""
 say "Useful commands:"
 say "  Status:    node mac/bin/agent-mark.js --status"

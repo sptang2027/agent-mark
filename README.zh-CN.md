@@ -1,7 +1,7 @@
 <div align="center">
   <h1>agent-mark</h1>
-  <p><b>跨桌面端 AI 长文零遮挡批注插件 — 首发支持 Antigravity 桌面版。</b></p>
-  <p>点击任意段落、紧凑嵌套列表或划词选区，在右侧零遮挡批注面板中直接写意见；支持原生语音镜像听写、图片/文件附件、单条混排引用模式与 4 套独立视觉外观（阿波罗 / 薄荷 / 晴空 / 玻璃）。<br>零外部依赖 · 零改包保签名 · 纯本机运行零上传。</p>
+  <p><b>跨桌面端 AI 长文零遮挡批注插件 — 已完整支持 Antigravity、Codex（`/Applications/ChatGPT.app`）与 DeepSeek Harness（`/Applications/DeepSeek Harness.app`）三大桌面端。</b></p>
+  <p>点击任意段落、紧凑嵌套列表或划词选区，在右侧零遮挡批注面板中直接写意见；支持原生语音镜像听写、图片/文件附件、单条混排引用模式与 4 套独立视觉外观（阿波罗 / 薄荷 / 晴空 / 系统）。<br>零外部依赖 · 零改包保签名 · 纯本机运行零上传。</p>
   <p>
     <a href="./README.md">English</a> ·
     <a href="./README.zh-CN.md"><b>简体中文</b></a>
@@ -27,9 +27,9 @@ AI 输出长篇方案、代码评审或调研报告时，在底部单一输入�
 | **零遮挡右侧批注面板 + 段下微条** | 弹窗挡住正在看的原文、弹开时跳动 | 为对话区留出专属右侧空间，先测量定位于最终位置再显身、零下坠回弹；收起后在段落、紧凑嵌套列表项或复合引用块下方展示带序号微条 |
 | **三种发送模式（支持单条混排）** | 整段引用太占上下文，不引原文又说不清位置 | 默认「**精简定位**」（极短首尾坐标），也可随时切「**仅发批注**」或「**完整原文**」（2500 字以上逐字保留不截断），支持全局设定与逐条独立覆写 |
 | **原生语音镜像 + 图片/文件附件** | 逐条口述意见或贴参考图麻烦 | 直接复用桌面端原生录音听写，同时静默遮罩主输入框防止残字串写；每条批注可独立粘贴、拖入或选择图片与文件 |
-| **独立 4 套外观（零依赖其他插件）** | 单独安装或跨桌面端使用也想保持审美一致 | 批注弹框顶栏与「本轮批注便签」抽屉顶栏内置克制 4 色块切换（**阿波罗 / 薄荷 / 晴空 / 玻璃**），也可通过 `window.__agentMarkSetUiTheme(theme)` 切换；独立保存于 `localStorage['agentMarkUiThemeV1']` 并跨标签实时同步 |
+| **独立 4 套外观（零依赖其他插件）** | 单独安装或跨桌面端使用也想保持审美一致 | 批注弹框顶栏与「本轮批注便签」抽屉顶栏内置克制 4 色块切换（**阿波罗 / 薄荷 / 晴空 / 系统**），也可通过 `window.__agentMarkSetUiTheme(theme)` 切换；独立保存于 `localStorage['agentMarkUiThemeV1']` 并跨标签实时同步 |
 | **已发批注清爽卡片** | 发出后的编号模板在对话流里很长 | 自动把已发送的批注消息渲染成结构化卡片（可展开/收起定位依据），停用或卸载时无损还原原文 |
-| **零改包与跨插件共生** | 改 `app.asar` 破坏签名导致「已损坏」 | 全程不改动 `/Applications/Antigravity.app`；与 **AGY Plus** 和 **agent-finder** 共享冷启动防双重启锁，自动联动搜索结果加批注 |
+| **零改包与跨插件共生** | 改 `app.asar` 破坏签名导致「已损坏」 | 全程不改动 `/Applications/Antigravity.app`、`/Applications/ChatGPT.app` 与 `/Applications/DeepSeek Harness.app`；与 **AGY Plus** 和 **agent-finder** 共享冷启动防双重启锁，自动联动搜索结果加批注 |
 
 ---
 
@@ -56,12 +56,18 @@ agent-mark/
 │   ├── core/annotator-core.js         # 纯 JS 零 DOM 核心：排序、精简定位、提示词组装、解析与存储
 │   ├── ui/annotator-ui.js             # 通用 UI 交互层：右侧面板、段下微条、语音镜像、4 主题与适配器接口
 │   └── adapters/
-│       └── antigravity/               # Antigravity 桌面版适配器（零改包回环 CDP）
-│           ├── overlay-entry.js       # 独立 window.__agentMark* 运行入口与中性联动桥
-│           ├── relaunch-lock.mjs      # 跨进程防双重启锁（45s TTL + .reap 原子回收）
-│           ├── apps.mjs / targets.mjs # 进程树识别与回环白名单校验
-│           └── cdp-daemon.mjs / cli.mjs
-├── tools/build.mjs                    # 零依赖构建脚本（SHA-256 指纹 am-ag-<12>，支持 --check）
+│       ├── antigravity/               # Antigravity 桌面版适配器 + 共享多端 CDP 守护进程
+│       │   ├── overlay-entry.js       # 独立 window.__agentMark* 运行入口与中性联动桥
+│       │   ├── relaunch-lock.mjs      # 跨进程防双重启锁（45s TTL + .reap 原子回收）
+│       │   ├── apps.mjs / targets.mjs # 进程树、安装包与目标白名单校验
+│       │   └── cdp-daemon.mjs / cli.mjs
+│       ├── codex/                     # Codex 桌面版（/Applications/ChatGPT.app）适配器
+│       │   ├── app.mjs                # 安装包精准校验与 DevToolsActivePort 端口发现
+│       │   └── overlay-entry.js       # app://-/ 严格守卫入口、语义对话区与 ProseMirror 联动
+│       └── dsh/                       # DeepSeek Harness（/Applications/DeepSeek Harness.app）适配器
+│           ├── app.mjs                # com.deepseek.dsh 校验与 @deepseek-ai/dsh-desktop/DevToolsActivePort
+│           └── overlay-entry.js       # dsh-app://app/ 守卫、划词层避让标记与 Lexical 写入联动
+├── tools/build.mjs                    # 零依赖构建脚本（SHA-256 指纹 am-ag-<12> / am-cx-<12> / am-dsh-<12>，支持 --check）
 ├── mac/                               # LaunchAgent 与安装 / 更新 / 卸载脚本
 └── tests/                             # Node.js 22 原生回归测试套件
 ```
@@ -70,9 +76,9 @@ agent-mark/
 
 | 桌面客户端 | 顺位 / 状态 | 技术核实结论 |
 | --- | --- | --- |
-| **Antigravity 桌面版**（macOS） | ✅ 已完整支持（v1.0） | 零改包事件驱动回环 CDP；完整支持逐段/划词、嵌套列表、语音镜像、附件与 `agent-finder` 自动联动 |
-| **DeepSeek Harness 桌面版** | 🔜 第一顺位 | 已核实 Electron 44 运行时，零改包 CDP 接入可行性高，直接对接 `src/adapters/` 适配器边界 |
-| **Codex 桌面版**（`/Applications/ChatGPT.app`） | 🔜 第二顺位 | 已核实 Chromium 159 运行时，需在运行态进一步验证调试目录守卫后再发布适配器 |
+| **Antigravity 桌面版**（macOS） | ✅ 已完整支持 | 零改包事件驱动回环 CDP；完整支持逐段/划词、嵌套列表、语音镜像、附件与 `agent-finder` 自动联动 |
+| **Codex 桌面版**（`/Applications/ChatGPT.app`） | ✅ 已完整支持 | 零改包直通 `--remote-debugging-port=0` 与 `DevToolsActivePort`；严格限定 `app://-/` 执行期守卫、语义助手区识别、ProseMirror 回填联动与 `agent-finder` 中性桥 |
+| **DeepSeek Harness 桌面版**（`/Applications/DeepSeek Harness.app`） | ✅ 已完整支持 | 零改包直通 `--remote-debugging-port=0` 与 `@deepseek-ai/dsh-desktop/DevToolsActivePort`；严格限定 `dsh-app://app/` 执行期守卫、`data-text-interaction-exclude="true"` 避让自带划词层、Lexical 安全写入联动与 `agent-finder` 中性桥 |
 
 > **边界说明**：`agent-mark` 聚焦具备长文富文本渲染能力的桌面端 GUI 客户端，**不做 Claude 与纯 CLI 客户端**。
 
@@ -88,7 +94,7 @@ agent-mark/
 
 ## 安装方式
 
-- **环境要求**：macOS 13+、Node.js 22+、已安装 `Antigravity.app`
+- **环境要求**：macOS 13+、Node.js 22+、已安装 `Antigravity.app`、Codex 桌面版（`/Applications/ChatGPT.app`，Bundle ID `com.openai.codex`）或 DeepSeek Harness 桌面版（`/Applications/DeepSeek Harness.app`，Bundle ID `com.deepseek.dsh`）任一即可（单个后台守护进程同时自动巡检三端）
 
 ### 方式一：命令行安装（推荐）
 
@@ -119,8 +125,8 @@ chmod +x mac/install.sh Install-Agent-Mark.command Update-Agent-Mark.command Uni
 
 - **与 `agent-finder` 自动联动**：对外暴露中性联动桥 `window.__agentMarkBridge`（`{ isPanelOpen, addExternalNote, getUiTheme, getLang, setUiTheme, version: '1' }`），并在未注册旧桥时自动挂载 `window.__agAnnotatorBridge` 兼容别名，新旧版 `agent-finder` 搜索结果都会自动显示一键加批注入口。
 - **老用户暂存零丢失**：首次运行自动兼容读取 `agZhAnnotations:<conversationId>` 历史批注草稿、`agZhAnnotQuoteModeV2` 引用模式和 `agZhUiThemeV1` 主题偏好，平滑迁移不丢数据。
-- **独立归属防误删**：所有自有根节点打 `data-agent-mark-own="1"`（同时保留 `data-ag-zh-ui="1"` 免翻译标记），隐藏原文打 `data-agent-mark-raw-hidden="1"`（兼容保留 `data-ag-annot-raw-hidden="1"`）；热更新只清理自有节点，绝不误删其他插件界面。
-- **共享冷启动锁**：复用 `${os.tmpdir()}/antigravity-cdp-relaunch-desktop.lock`（45 秒 TTL + `.reap` 原子清理 + 二次核验），与 `AGY Plus`、`agent-finder` 同时运行时绝不会触发双重启。
+- **独立归属防误删**：所有自有根节点打 `data-agent-mark-own="1"`（同时保留 `data-ag-zh-ui="1"` 免翻译标记，并在 DeepSeek Harness 下统一附加 `data-text-interaction-exclude="true"` 避让宿主划词层），隐藏原文打 `data-agent-mark-raw-hidden="1"`（兼容保留 `data-ag-annot-raw-hidden="1"`）；热更新只清理自有节点，绝不误删其他插件界面。
+- **共享冷启动锁**：Antigravity 复用 `${os.tmpdir()}/antigravity-cdp-relaunch-desktop.lock`，Codex 桌面版使用 `${os.tmpdir()}/agent-cdp-relaunch-codex.lock`，DeepSeek Harness 桌面版使用 `${os.tmpdir()}/agent-cdp-relaunch-dsh.lock`（均为 45 秒 TTL + `.reap` 原子清理 + 优雅退出失败绝不发 `SIGTERM`），与 `AGY Plus`、`agent-finder` 同时运行时绝不会触发双重启。
 
 ---
 

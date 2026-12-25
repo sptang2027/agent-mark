@@ -4,7 +4,7 @@
  *   - Non-occluding side annotation popover (Light DOM native textarea, measure-before-reveal, zero vertical bounce)
  *   - Inline compact note strips under paragraphs/list items/blockquotes (compact nested lists & composite quotes)
  *   - Native voice dictation mirroring, image/file attachments, local per-conversation persistence
- *   - Standalone 4 visual themes (Apollo / Mint / Sky / Glass) with built-in compact theme switcher
+ *   - Standalone 4 visual themes (Apollo / Mint / Sky / System) with built-in compact theme switcher
  *   - Clean host adapter interface (Antigravity Desktop built-in; ready for DeepSeek Harness & Codex Desktop)
  */
 
@@ -35,6 +35,25 @@ export function createDesktopAnnotatorController({
 } = {}) {
   const OWN_ATTR = 'data-agent-mark-own';
   const EXTERNAL_UI_ATTR = 'data-ag-zh-ui';
+  const EXTRA_OWN_ROOT_ATTRS =
+    adapter && adapter.ownRootAttributes && typeof adapter.ownRootAttributes === 'object'
+      ? Object.entries(adapter.ownRootAttributes).filter(
+          ([k, v]) => typeof k === 'string' && /^[a-zA-Z0-9_-]+$/.test(k) && v !== undefined && v !== null
+        )
+      : [];
+  const EXTRA_OWN_ROOT_ATTRS_HTML = EXTRA_OWN_ROOT_ATTRS.map(
+    ([k, v]) => ` ${k}="${String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}"`
+  ).join('');
+  function markOwnRootElement(el, roleAttr) {
+    if (!el || typeof el.setAttribute !== 'function') return el;
+    el.setAttribute(OWN_ATTR, '1');
+    el.setAttribute(EXTERNAL_UI_ATTR, '1');
+    if (roleAttr) el.setAttribute(roleAttr, '1');
+    for (const [k, v] of EXTRA_OWN_ROOT_ATTRS) {
+      el.setAttribute(k, String(v));
+    }
+    return el;
+  }
   const RAW_HIDDEN_ATTR = 'data-agent-mark-raw-hidden';
   const LEGACY_RAW_HIDDEN_ATTR = 'data-ag-annot-raw-hidden';
   const STYLE_ATTR = 'data-ag-annot-style';
@@ -72,7 +91,7 @@ export function createDesktopAnnotatorController({
       { id: 'apollo', label: isZh ? '阿波罗' : 'Apollo' },
       { id: 'mint', label: isZh ? '薄荷' : 'Mint' },
       { id: 'sky', label: isZh ? '晴空' : 'Sky' },
-      { id: 'glass', label: isZh ? '玻璃' : 'Glass' },
+      { id: 'glass', label: isZh ? '系统' : 'System' },
     ];
   }
 
@@ -522,6 +541,9 @@ export function createDesktopAnnotatorController({
   }
 
   function clearComposerInput(input, origEditorState = null) {
+    if (typeof adapter?.clearComposerInput === 'function') {
+      return Boolean(adapter.clearComposerInput(input, origEditorState));
+    }
     if (!input) return false;
     try {
       const lexicalEditor = input.__lexicalEditor;
@@ -732,7 +754,7 @@ export function createDesktopAnnotatorController({
 
   function readComposerDraftText(input) {
     if (typeof adapter?.readComposerDraftText === 'function') {
-      return String(adapter.readComposerDraftText(input) ?? '').trim();
+      return String(adapter.readComposerDraftText(input) ?? '').replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
     }
     if (!input) return '';
     if (input.tagName === 'TEXTAREA' || input.tagName === 'INPUT') {
@@ -745,7 +767,7 @@ export function createDesktopAnnotatorController({
   // 统一归一化换行与不可见空白后再比对正文一致性，既精准识别真实改动，又不被富文本段落换行误杀
   function normalizeComposerComparableText(text) {
     return String(text || '')
-      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .replace(/[\u200B\uFEFF]/g, '')
       .replace(/\u00A0/g, ' ')
       .replace(/\r\n?/g, '\n')
       .split('\n')
@@ -1294,6 +1316,7 @@ export function createDesktopAnnotatorController({
   function isValidAnnotatableBlock(el, container) {
     if (!el || !el.isConnected) return false;
     if (el.closest?.('[data-ag-zh-ui="1"]')) return false;
+    if (USER_MESSAGE_SELECTOR && el.closest?.(USER_MESSAGE_SELECTOR)) return false;
     const tag = el.tagName;
     if (tag === 'P') {
       const parentLi = el.parentElement?.closest?.('li');
@@ -1310,11 +1333,17 @@ export function createDesktopAnnotatorController({
     elToBlockMeta = new WeakMap();
     if (typeof document === 'undefined' || !document.querySelectorAll) return;
 
-    const rawContainers = Array.from(document.querySelectorAll(AI_RESPONSE_SELECTOR)).filter(
+    const candidateContainers =
+      typeof adapter?.findResponseContainers === 'function'
+        ? Array.from(adapter.findResponseContainers() || [])
+        : Array.from(document.querySelectorAll(AI_RESPONSE_SELECTOR));
+    const rawContainers = candidateContainers.filter(
       (c) =>
+        c &&
         !c.closest?.('[data-ag-zh-ui="1"]') &&
         !c.closest?.(NON_MAIN_COMPOSER_SELECTOR) &&
-        !c.closest?.('[data-testid="user-input-step"]')
+        !c.closest?.('[data-testid="user-input-step"]') &&
+        !(USER_MESSAGE_SELECTOR && c.closest?.(USER_MESSAGE_SELECTOR))
     );
     // 去重嵌套容器（例如 planner-response-text 内部同时含 data-markdown-root 时仅保留外层一次）
     const containers = rawContainers.filter(
@@ -1426,8 +1455,10 @@ export function createDesktopAnnotatorController({
     if (!node) return null;
     let cur = node.nodeType === 1 ? node : node.parentElement;
     if (!cur || cur.closest?.('[data-ag-zh-ui="1"]')) return null;
+    if (USER_MESSAGE_SELECTOR && cur.closest?.(USER_MESSAGE_SELECTOR)) return null;
     const container = cur.closest?.(AI_RESPONSE_SELECTOR);
     if (!container || container.closest?.(NON_MAIN_COMPOSER_SELECTOR)) return null;
+    if (USER_MESSAGE_SELECTOR && container.closest?.(USER_MESSAGE_SELECTOR)) return null;
 
     const resolveFromAncestors = (startEl) => {
       let probe = startEl;
@@ -1640,7 +1671,7 @@ export function createDesktopAnnotatorController({
         box-sizing: border-box !important;
       }
 
-      /* Light DOM Apple iOS 26 液态玻璃高级浅银灰磨砂右侧批注面板 */
+      /* Light DOM 系统外观（浅银灰磨砂）右侧批注面板 */
       .ag-annot-pop {
         --ag-p-fg: #14181f;
         --ag-p-note-fg: #57534e;
@@ -3967,33 +3998,29 @@ export function createDesktopAnnotatorController({
         ?.forEach((n) => n.remove?.());
       document.querySelectorAll(`[${OWN_ATTR}="1"][${STYLE_ATTR}="1"]`).forEach((n) => n.remove());
       styleEl = document.createElement('style');
-      styleEl.setAttribute(OWN_ATTR, '1');
-      styleEl.setAttribute(EXTERNAL_UI_ATTR, '1');
-      styleEl.setAttribute(STYLE_ATTR, '1');
+      markOwnRootElement(styleEl, STYLE_ATTR);
       styleEl.textContent = buildHostPageStyles();
       document.head.appendChild(styleEl);
     }
     if (!overlayHost || !overlayHost.isConnected) {
       document.querySelectorAll(`[${OWN_ATTR}="1"][${OVERLAY_ATTR}="1"]`).forEach((n) => n.remove());
       overlayHost = document.createElement('div');
-      overlayHost.setAttribute(OWN_ATTR, '1');
-      overlayHost.setAttribute(EXTERNAL_UI_ATTR, '1');
-      overlayHost.setAttribute(OVERLAY_ATTR, '1');
+      markOwnRootElement(overlayHost, OVERLAY_ATTR);
       overlayHost.setAttribute('translate', 'no');
       overlayShadow = overlayHost.attachShadow({ mode: 'open' });
       overlayShadow.innerHTML = `
         <style>${buildOverlayStyles()}</style>
-        <div class="ov-root">
+        <div class="ov-root"${EXTRA_OWN_ROOT_ATTRS_HTML}>
           <div class="composite-hl composite-hl-hover" aria-hidden="true"></div>
           <div class="composite-hl composite-hl-active" aria-hidden="true"></div>
           <div class="composite-hl composite-hl-flash" aria-hidden="true"></div>
           <button type="button" class="hover-btn" data-action="hover-add"></button>
           <button type="button" class="sel-btn" data-action="sel-add"></button>
-          <div class="dock-wrap">
-            <div class="panel-card"></div>
-            <div class="dock-bar"></div>
+          <div class="dock-wrap"${EXTRA_OWN_ROOT_ATTRS_HTML}>
+            <div class="panel-card"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>
+            <div class="dock-bar"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>
           </div>
-          <div class="note-mode-popover" role="listbox" data-ag-zh-ui="1"></div>
+          <div class="note-mode-popover" role="listbox" data-ag-zh-ui="1"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>
         </div>
       `;
 
@@ -4041,9 +4068,7 @@ export function createDesktopAnnotatorController({
       document.querySelectorAll(`[${OWN_ATTR}="1"][${EDITOR_ATTR}="1"]`).forEach((n) => n.remove());
       editorHost = document.createElement('div');
       editorHost.className = 'ag-annot-pop';
-      editorHost.setAttribute(OWN_ATTR, '1');
-      editorHost.setAttribute(EXTERNAL_UI_ATTR, '1');
-      editorHost.setAttribute(EDITOR_ATTR, '1');
+      markOwnRootElement(editorHost, EDITOR_ATTR);
       editorHost.setAttribute('translate', 'no');
       // 阻止浮窗内点击或按键冒泡至宿主应用，确保点击输入框绝不误关、打字绝不跳到底部主对话框
       for (const evtName of ['mousedown', 'pointerdown', 'click', 'keydown', 'keypress', 'keyup', 'beforeinput', 'input']) {
@@ -6008,12 +6033,10 @@ export function createDesktopAnnotatorController({
       let host = blockSlots.get(blockKey);
       if (!host || !host.isConnected) {
         host = document.createElement('div');
-        host.setAttribute(OWN_ATTR, '1');
-        host.setAttribute(EXTERNAL_UI_ATTR, '1');
-        host.setAttribute(SLOT_ATTR, '1');
+        markOwnRootElement(host, SLOT_ATTR);
         host.setAttribute('translate', 'no');
         const sr = host.attachShadow({ mode: 'open' });
-        sr.innerHTML = `<style>${buildSlotStyles()}</style><div class="slot-root"></div>`;
+        sr.innerHTML = `<style>${buildSlotStyles()}</style><div class="slot-root"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>`;
         blockSlots.set(blockKey, host);
         blockSlotRenderKeys.delete(blockKey);
         applyUiThemeAttr();
@@ -6239,9 +6262,7 @@ export function createDesktopAnnotatorController({
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ag-annot-inline-send';
-      btn.setAttribute(OWN_ATTR, '1');
-      btn.setAttribute(EXTERNAL_UI_ATTR, '1');
-      btn.setAttribute(INLINE_SEND_ATTR, '1');
+      markOwnRootElement(btn, INLINE_SEND_ATTR);
       btn.setAttribute('translate', 'no');
       btn.addEventListener('mousedown', (e) => e.preventDefault());
       btn.addEventListener('click', (e) => {
@@ -6362,10 +6383,15 @@ export function createDesktopAnnotatorController({
 
     const isDark = typeof detectDarkTheme === 'function' ? Boolean(detectDarkTheme()) : false;
     const containers = Array.from(document.querySelectorAll(USER_MESSAGE_SELECTOR));
+    const seenRawEls = new Set();
     for (const container of containers) {
       if (!container || container.closest?.('[data-ag-zh-ui="1"]')) continue;
-      const rawEl = container.querySelector?.(USER_MESSAGE_QUOTABLE_SELECTOR);
-      if (!rawEl || rawEl.closest?.('[data-ag-zh-ui="1"]')) continue;
+      const rawEl =
+        typeof adapter?.findUserMessageRawElement === 'function'
+          ? adapter.findUserMessageRawElement(container)
+          : container.querySelector?.(USER_MESSAGE_QUOTABLE_SELECTOR);
+      if (!rawEl || rawEl.closest?.('[data-ag-zh-ui="1"]') || seenRawEls.has(rawEl)) continue;
+      seenRawEls.add(rawEl);
 
       const rawText = String(rawEl.textContent || '');
       const parsed = store.parseFormattedMessage(rawText);
@@ -6396,12 +6422,10 @@ export function createDesktopAnnotatorController({
       let hostEl = existing?.hostEl;
       if (!hostEl || !hostEl.isConnected) {
         hostEl = document.createElement('div');
-        hostEl.setAttribute(OWN_ATTR, '1');
-        hostEl.setAttribute(EXTERNAL_UI_ATTR, '1');
-        hostEl.setAttribute(BUBBLE_VIEW_ATTR, '1');
+        markOwnRootElement(hostEl, BUBBLE_VIEW_ATTR);
         hostEl.setAttribute('translate', 'no');
         const sr = hostEl.attachShadow({ mode: 'open' });
-        sr.innerHTML = `<style>${buildSentBubbleStyles()}</style><div class="sb-root"></div>`;
+        sr.innerHTML = `<style>${buildSentBubbleStyles()}</style><div class="sb-root"${EXTRA_OWN_ROOT_ATTRS_HTML}></div>`;
         rawEl.after(hostEl);
       }
       rawEl.setAttribute(RAW_HIDDEN_ATTR, '1');

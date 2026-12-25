@@ -1,24 +1,32 @@
 /**
- * Event-driven CDP daemon for Antigravity Desktop (Node.js 22+ native WebSocket / fetch).
+ * Event-driven CDP daemon for Antigravity Desktop, Codex Desktop, and DeepSeek Harness Desktop
+ * (Node.js 22+ native WebSocket / fetch).
  * Zero external dependencies, loopback-only, verifies target allowlist before injection,
- * and coordinates cold-start relaunches via the shared lock file so coexisting with
- * AGY Plus and agent-finder never double-restarts Antigravity.
+ * and coordinates cold-start relaunches via shared lock files so coexisting with
+ * AGY Plus and agent-finder never double-restarts desktop apps.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import {
+  APP_CODEX,
   APP_DESKTOP,
+  APP_DSH,
+  extractAppBundlePath,
   findAppBundle,
   findMainProcess,
   findPidsListeningOnPort,
   hasDebugPortFlag,
   isPidDescendantOf,
   listProcessListeningPorts,
+  readCodexDevToolsActivePort,
+  readDshDevToolsActivePort,
 } from './apps.mjs';
 import { acquireRelaunchLock, getRelaunchLockPath, releaseRelaunchLock } from './relaunch-lock.mjs';
 import {
   buildInjectionPayload,
   classifyTarget,
   IGNORED_TARGET_TYPES,
+  isCodexAppOriginUrl,
+  isDshAppOriginUrl,
   validateCdpWsUrl,
 } from './targets.mjs';
 
@@ -39,11 +47,43 @@ async function fetchLoopbackJson(port, endpoint) {
   return res.json();
 }
 
-export async function probeAppCdpPort(pid) {
-  const ports = listProcessListeningPorts(pid);
+export async function probeAppCdpPort(pid, appCfg = APP_DESKTOP, deps = {}) {
+  if (!pid) return null;
+  const fetchJson = deps.fetchJson || fetchLoopbackJson;
+  const listPorts = deps.listListeningPorts || listProcessListeningPorts;
+  const findPidsOnPort = deps.findPidsOnPort || findPidsListeningOnPort;
+  const defaultReadActivePort =
+    appCfg?.id === APP_DSH.id
+      ? readDshDevToolsActivePort
+      : appCfg?.id === APP_CODEX.id
+        ? readCodexDevToolsActivePort
+        : null;
+  const readActivePort = deps.readActivePort || defaultReadActivePort;
+  const processTable = deps.processTable ?? null;
+
+  if (appCfg?.devToolsActivePortRelPath && readActivePort) {
+    const active = readActivePort();
+    if (active && active.port) {
+      const listeningPids = findPidsOnPort(active.port);
+      const owned = listeningPids.some((listenPid) => isPidDescendantOf(listenPid, pid, processTable));
+      if (owned) {
+        try {
+          const info = await fetchJson(active.port, '/json/version');
+          const wsUrl =
+            validateCdpWsUrl(info?.webSocketDebuggerUrl, active.port, '/devtools/browser/') ||
+            (active.wsPath
+              ? validateCdpWsUrl(`ws://127.0.0.1:${active.port}${active.wsPath}`, active.port, '/devtools/browser/')
+              : null);
+          if (wsUrl) return { port: active.port, browserWsUrl: wsUrl };
+        } catch {}
+      }
+    }
+  }
+
+  const ports = listPorts(pid);
   for (const port of ports) {
     try {
-      const info = await fetchLoopbackJson(port, '/json/version');
+      const info = await fetchJson(port, '/json/version');
       const wsUrl = validateCdpWsUrl(info?.webSocketDebuggerUrl, port, '/devtools/browser/');
       if (wsUrl) return { port, browserWsUrl: wsUrl };
     } catch {}
@@ -174,7 +214,7 @@ async function isTargetInjectedOnSession(session, expectedFingerprint) {
   }
 }
 
-export async function ensureTargetInjected(target, classification, bundle) {
+export async function ensureTargetInjected(target, classification, bundle, appCfg = APP_DESKTOP) {
   const { overlay, fingerprint } = bundle;
   const ws = await openWebSocket(target.webSocketDebuggerUrl);
   const session = new CdpSession(ws);
@@ -182,7 +222,10 @@ export async function ensureTargetInjected(target, classification, bundle) {
     if (await isTargetInjectedOnSession(session, fingerprint)) {
       return { ok: true, alreadyInjected: true };
     }
-    const payload = buildInjectionPayload(classification, overlay, { fingerprint });
+    const payload = buildInjectionPayload(classification, overlay, {
+      fingerprint,
+      appId: appCfg?.id || APP_DESKTOP.id,
+    });
     if (!payload) return { ok: false, skipped: true };
 
     await session.call('Page.enable').catch(() => {});
@@ -221,7 +264,7 @@ export async function relaunchAppWithDebugPort(appCfg, pid, deps = {}) {
     findBundle = findAppBundle,
     acquireLock = acquireRelaunchLock,
     releaseLock = releaseRelaunchLock,
-    lockPath = getRelaunchLockPath(appCfg.id),
+    lockPath = getRelaunchLockPath(appCfg),
     findMain = findMainProcess,
     execFile = execFileSync,
     waitExit = waitForProcessExit,
@@ -305,15 +348,33 @@ export function isTrustedDesktopUiOrigin(rawUrl, desktopMainPid, options = {}) {
 export function classifyTrustedTarget(target, appCfg = APP_DESKTOP, desktopMainPid = null, options = {}) {
   const cls = classifyTarget(target, appCfg);
   if (!cls) return null;
+  if (appCfg?.id === APP_CODEX.id) {
+    if (!desktopMainPid) return null;
+    return isCodexAppOriginUrl(target.url) ? cls : null;
+  }
+  if (appCfg?.id === APP_DSH.id) {
+    if (!desktopMainPid) return null;
+    return isDshAppOriginUrl(target.url) ? cls : null;
+  }
   if (!isTrustedDesktopUiOrigin(target.url, desktopMainPid, options)) return null;
   return cls;
 }
 
+export function isVerifiedAppProcess(appCfg, proc) {
+  if (!proc) return false;
+  if (typeof appCfg?.verifyBundle !== 'function') return true;
+  const procBundle = extractAppBundlePath(proc.command, appCfg);
+  if (!procBundle) return false;
+  return Boolean(appCfg.verifyBundle(procBundle));
+}
+
 export async function injectAppOnce(bundle, appCfg = APP_DESKTOP) {
   const proc = findMainProcess(appCfg);
-  if (!proc) return { app: appCfg.name, running: false, port: null, injected: 0 };
+  if (!proc || !isVerifiedAppProcess(appCfg, proc)) {
+    return { app: appCfg.name, running: false, port: null, injected: 0 };
+  }
 
-  const cdpInfo = await probeAppCdpPort(proc.pid);
+  const cdpInfo = await probeAppCdpPort(proc.pid, appCfg);
   if (!cdpInfo) return { app: appCfg.name, running: true, port: null, injected: 0 };
 
   const targets = await listCdpTargets(cdpInfo.port);
@@ -323,7 +384,7 @@ export async function injectAppOnce(bundle, appCfg = APP_DESKTOP) {
     const cls = classifyTrustedTarget(target, appCfg, proc.pid);
     if (!cls) continue;
     try {
-      const res = await ensureTargetInjected(target, cls, bundle);
+      const res = await ensureTargetInjected(target, cls, bundle, appCfg);
       if (res.ok) count += 1;
     } catch {}
   }
@@ -391,7 +452,7 @@ export class AgentMarkWatcher {
 
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         try {
-          const res = await this.injectTarget(normalizedTarget, cls, this.bundle);
+          const res = await this.injectTarget(normalizedTarget, cls, this.bundle, this.appCfg);
           if (res.ok) {
             this.injectedFingerprints.set(target.id, expectedFp);
             return;
@@ -481,8 +542,15 @@ export class AgentMarkWatcher {
     while (!this.stopped) {
       try {
         const proc = findMainProcess(this.appCfg);
-        if (!proc) {
+        if (!proc || !isVerifiedAppProcess(this.appCfg, proc)) {
           await sleep(3000);
+          continue;
+        }
+
+        const existingCdp = await probeAppCdpPort(proc.pid, this.appCfg);
+        if (existingCdp) {
+          await this.attachBrowser(proc.pid, existingCdp);
+          await sleep(2000);
           continue;
         }
 
@@ -501,15 +569,10 @@ export class AgentMarkWatcher {
           continue;
         }
 
-        const cdpInfo = await probeAppCdpPort(proc.pid);
-        if (!cdpInfo) {
-          await sleep(1500);
-          continue;
-        }
-
-        await this.attachBrowser(proc.pid, cdpInfo);
+        await sleep(1500);
+        continue;
       } catch (err) {
-        console.error(`[agent-mark] Watcher error: ${err?.message || err}`);
+        console.error(`[agent-mark] (${this.appCfg.name}) Watcher error: ${err?.message || err}`);
         this.closeBrowserConnection();
       }
       await sleep(2000);

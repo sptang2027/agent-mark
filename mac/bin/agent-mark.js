@@ -3,6 +3,7 @@
 
 /**
  * agent-mark unified CLI entry point (macOS LaunchAgent & manual usage).
+ * Supports Antigravity Desktop, Codex Desktop, and DeepSeek Harness Desktop simultaneously.
  *   node mac/bin/agent-mark.js --watch
  *   node mac/bin/agent-mark.js --status
  *   node mac/bin/agent-mark.js
@@ -19,6 +20,7 @@ const { pathToFileURL } = require('url');
   await runCli(process.argv.slice(2), {
     overlay: overlay.OVERLAY_SOURCE,
     fingerprint: overlay.OVERLAY_FINGERPRINT,
+    bundles: overlay.OVERLAYS,
   });
 })().catch((err) => {
   console.error('[agent-mark] Failed to start:', err && err.stack ? err.stack : err);

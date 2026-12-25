@@ -1,10 +1,35 @@
 /**
- * macOS Antigravity Desktop process discovery and loopback port ownership checks.
+ * macOS desktop client (Antigravity + Codex + DeepSeek Harness) process discovery and loopback port ownership checks.
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  APP_CODEX,
+  getCodexDevToolsActivePortPath,
+  isCodexAppBundle,
+  parseDevToolsActivePort,
+  readCodexDevToolsActivePort,
+} from '../codex/app.mjs';
+import {
+  APP_DSH,
+  getDshDevToolsActivePortPath,
+  isDshAppBundle,
+  readDshDevToolsActivePort,
+} from '../dsh/app.mjs';
+
+export {
+  APP_CODEX,
+  APP_DSH,
+  getCodexDevToolsActivePortPath,
+  getDshDevToolsActivePortPath,
+  isCodexAppBundle,
+  isDshAppBundle,
+  parseDevToolsActivePort,
+  readCodexDevToolsActivePort,
+  readDshDevToolsActivePort,
+};
 
 export const APP_DESKTOP = Object.freeze({
   id: 'desktop',
@@ -14,18 +39,35 @@ export const APP_DESKTOP = Object.freeze({
   exeRelPath: 'Contents/MacOS/Antigravity',
 });
 
+export const SUPPORTED_APPS = Object.freeze([APP_DESKTOP, APP_CODEX, APP_DSH]);
+
 export function findAppBundle(appCfg = APP_DESKTOP, envOverride = null) {
-  if (envOverride && fs.existsSync(envOverride)) return envOverride;
+  const verify = typeof appCfg?.verifyBundle === 'function' ? appCfg.verifyBundle : null;
+  const isValidBundle = (candidate) => {
+    try {
+      if (!candidate || !fs.existsSync(candidate)) return false;
+      return verify ? Boolean(verify(candidate)) : true;
+    } catch {
+      return false;
+    }
+  };
+  if (envOverride && isValidBundle(envOverride)) return envOverride;
   const candidates = [
     path.join('/Applications', appCfg.bundleName),
     path.join(os.homedir(), 'Applications', appCfg.bundleName),
   ];
   for (const c of candidates) {
-    try {
-      if (fs.existsSync(c)) return c;
-    } catch {}
+    if (isValidBundle(c)) return c;
   }
   return null;
+}
+
+export function extractAppBundlePath(command, appCfg = APP_DESKTOP) {
+  const trimmed = String(command || '').trimStart();
+  const exeMarker = `/${appCfg.bundleName}/${appCfg.exeRelPath}`;
+  const exeIdx = trimmed.indexOf(exeMarker);
+  if (exeIdx < 0) return null;
+  return trimmed.slice(0, exeIdx + 1 + appCfg.bundleName.length);
 }
 
 export function parsePsOutput(psOutput) {
@@ -68,11 +110,15 @@ export function findMainProcess(appCfg = APP_DESKTOP, processTable = null) {
       if (/\s+(?:\/|\.{1,2}\/|~\/)/.test(prefix)) continue;
       if (/^\/(?:s?bin|usr\/(?:local\/)?s?bin|opt\/homebrew\/s?bin)\b/i.test(prefix)) continue;
       if (/\s-[a-zA-Z0-9-]/.test(prefix)) continue;
-      if (/\b(?:node|zsh|bash|sh|python\d*|osascript|lldb|gdb|vim|nvim|vi|nano|emacs|open|sudo|env)\b/i.test(prefix)) {
+      if (
+        /\b(?:node|zsh|bash|sh|python\d*|osascript|lldb|gdb|vim|nvim|vi|nano|emacs|open|sudo|env|deepseek-harness-sdk-runtime)\b/i.test(
+          prefix
+        )
+      ) {
         continue;
       }
     }
-    if (!trimmed.includes('Helper') && !trimmed.includes('--type=')) {
+    if (!trimmed.includes('Helper') && !trimmed.includes('--type=') && !trimmed.includes('deepseek-harness-sdk-runtime')) {
       return proc;
     }
   }

@@ -14,8 +14,20 @@ import path from 'node:path';
 
 export const DEFAULT_RELAUNCH_LOCK_TTL_MS = 45000;
 
-export function getRelaunchLockPath(appId = 'desktop') {
-  const safeId = String(appId || 'desktop').replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'desktop';
+export function getRelaunchLockPath(appOrId = 'desktop') {
+  if (appOrId && typeof appOrId === 'object') {
+    if (typeof appOrId.lockFileName === 'string' && appOrId.lockFileName.trim()) {
+      return path.join(os.tmpdir(), path.basename(appOrId.lockFileName.trim()));
+    }
+    appOrId = appOrId.id || 'desktop';
+  }
+  const safeId = String(appOrId || 'desktop').replace(/[^a-z0-9_-]/gi, '').toLowerCase() || 'desktop';
+  if (safeId === 'codex') {
+    return path.join(os.tmpdir(), 'agent-cdp-relaunch-codex.lock');
+  }
+  if (safeId === 'dsh') {
+    return path.join(os.tmpdir(), 'agent-cdp-relaunch-dsh.lock');
+  }
   return path.join(os.tmpdir(), `antigravity-cdp-relaunch-${safeId}.lock`);
 }
 

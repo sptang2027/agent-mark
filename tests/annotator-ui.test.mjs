@@ -303,6 +303,10 @@ function createAnnotatorDomEnv({ convId = 'conv-annot-1' } = {}) {
           swBtn.setAttribute('data-action', 'select-ui-theme');
           const themeM = sm[1].match(/data-ui-theme="([^"]*)"/);
           if (themeM) swBtn.setAttribute('data-ui-theme', themeM[1]);
+          const titleM = sm[1].match(/title="([^"]*)"/);
+          if (titleM) swBtn.setAttribute('title', titleM[1]);
+          const ariaLabelM = sm[1].match(/aria-label="([^"]*)"/);
+          if (ariaLabelM) swBtn.setAttribute('aria-label', ariaLabelM[1]);
           const pressedM = sm[1].match(/aria-pressed="([^"]*)"/);
           if (pressedM) swBtn.setAttribute('aria-pressed', pressedM[1]);
           if (sm[1].includes('is-active')) swBtn.classList.add('is-active');
@@ -317,6 +321,10 @@ function createAnnotatorDomEnv({ convId = 'conv-annot-1' } = {}) {
           swBtn.setAttribute('data-action', 'select-ui-theme');
           const themeM = sm[1].match(/data-ui-theme="([^"]*)"/);
           if (themeM) swBtn.setAttribute('data-ui-theme', themeM[1]);
+          const titleM = sm[1].match(/title="([^"]*)"/);
+          if (titleM) swBtn.setAttribute('title', titleM[1]);
+          const ariaLabelM = sm[1].match(/aria-label="([^"]*)"/);
+          if (ariaLabelM) swBtn.setAttribute('aria-label', ariaLabelM[1]);
           const pressedM = sm[1].match(/aria-pressed="([^"]*)"/);
           if (pressedM) swBtn.setAttribute('aria-pressed', pressedM[1]);
           if (sm[1].includes('is-active')) swBtn.classList.add('is-active');
@@ -4229,7 +4237,21 @@ test('独立 4 主题切换入口：批注浮窗顶栏色块点击即时生效�
     assert.equal(env.fakeDocument.documentElement.getAttribute('data-agent-mark-theme'), 'sky');
     const taBefore = editorPop.querySelector('.ag-annot-pop-ta');
 
-    // 点击「阿波罗」与「薄荷」与「玻璃」色块
+    // 验证中文 4 色块展示文案（保留底层 glass 枚举键，对外显示为「系统」）
+    const expectedZhLabels = {
+      apollo: '切换外观：阿波罗',
+      mint: '切换外观：薄荷',
+      sky: '切换外观：晴空',
+      glass: '切换外观：系统',
+    };
+    for (const [themeId, expectedLabel] of Object.entries(expectedZhLabels)) {
+      const swatch = editorPop.querySelector(`[data-ui-theme="${themeId}"]`);
+      assert.ok(swatch, `editor header should render swatch for ${themeId}`);
+      assert.equal(swatch.getAttribute('title'), expectedLabel);
+      assert.equal(swatch.getAttribute('aria-label'), expectedLabel);
+    }
+
+    // 点击「阿波罗」与「薄荷」与「系统」色块
     for (const targetTheme of ['apollo', 'mint', 'glass']) {
       const swatch = editorPop.querySelector(`[data-ui-theme="${targetTheme}"]`);
       assert.ok(swatch, `editor header should render swatch for ${targetTheme}`);
@@ -4241,6 +4263,21 @@ test('独立 4 主题切换入口：批注浮窗顶栏色块点击即时生效�
       assert.equal(editorPop.querySelector('.ag-annot-pop-ta'), taBefore, 'switching theme must not recreate textarea');
     }
     assert.deepEqual(themeChanges, ['apollo', 'mint', 'glass']);
+
+    // 切换英文后验证 4 色块展示文案（glass 对应 System）
+    ctrl.setLang('en');
+    const expectedEnLabels = {
+      apollo: 'Theme: Apollo',
+      mint: 'Theme: Mint',
+      sky: 'Theme: Sky',
+      glass: 'Theme: System',
+    };
+    for (const [themeId, expectedLabel] of Object.entries(expectedEnLabels)) {
+      const swatch = editorPop.querySelector(`[data-ui-theme="${themeId}"]`);
+      assert.ok(swatch, `editor header should render EN swatch for ${themeId}`);
+      assert.equal(swatch.getAttribute('title'), expectedLabel);
+      assert.equal(swatch.getAttribute('aria-label'), expectedLabel);
+    }
   } finally {
     ctrl?.cleanup();
     env.restore();

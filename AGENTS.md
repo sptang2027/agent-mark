@@ -1,6 +1,6 @@
 # AGENTS.md — AI Agent Installation & Maintenance Guide
 
-**agent-mark** (`sptang2027/agent-mark`) is a zero-dependency, zero-patch inline long-form annotation plugin for desktop AI coding agents on **macOS** (starting with Google Antigravity Desktop; planned expansion to DeepSeek Harness and Codex Desktop). Together with `agent-finder` and `seen-it`, it forms the **Find / Mark / Remember** trio.
+**agent-mark** (`sptang2027/agent-mark`) is a zero-dependency, zero-patch inline long-form annotation plugin for desktop AI coding agents on **macOS** (supporting **Antigravity Desktop**, **Codex Desktop** `/Applications/ChatGPT.app`, and **DeepSeek Harness Desktop** `/Applications/DeepSeek Harness.app`). Together with `agent-finder` and `seen-it`, it forms the **Find / Mark / Remember** trio.
 
 ## 0. Check Platform
 
@@ -27,8 +27,8 @@ chmod +x mac/install.sh mac/update.sh mac/uninstall.sh mac/bin/agent-mark.js 2>/
 ./mac/install.sh
 ```
 
-- Requires Node.js 22+.
-- Never uses `sudo`, never runs `npm install`, and never modifies `/Applications/Antigravity.app`.
+- Requires Node.js 22+ and at least one supported client installed (Antigravity Desktop, Codex Desktop `/Applications/ChatGPT.app`, or DeepSeek Harness Desktop `/Applications/DeepSeek Harness.app`).
+- Never uses `sudo`, never runs `npm install`, and never modifies `/Applications/Antigravity.app`, `/Applications/ChatGPT.app`, or `/Applications/DeepSeek Harness.app`.
 
 ## 3. Verify & Report
 
@@ -38,8 +38,8 @@ node mac/bin/agent-mark.js --status
 ```
 
 After installation succeeds, share these four commands with the user and briefly mention:
-- On cold launch via the original icon, Antigravity automatically restarts once within 3–10 seconds so the daemon can attach over `127.0.0.1` CDP while preserving Google's code signature.
-- Click any AI paragraph or highlight text to open the non-occluding right-side annotation popover; switch between **Apollo / Mint / Sky / Glass** directly in the popover or session-notes drawer header.
+- On cold launch via the original icon, Antigravity, Codex, or DeepSeek Harness Desktop automatically restarts once within 3–10 seconds so the single shared daemon can attach over `127.0.0.1` CDP while preserving original code signatures.
+- Click any AI paragraph or highlight text to open the non-occluding right-side annotation popover; switch between **Apollo / Mint / Sky / System** directly in the popover or session-notes drawer header.
 - Coexists seamlessly with `AGY Plus` (`sptang2027/agy-plus`) and auto-bridges search results from `agent-finder` (`sptang2027/agent-finder`).
 
 ```text
@@ -60,7 +60,7 @@ node --test --test-timeout=30000 tests/*.test.mjs
 ## 5. Constraints
 
 - Never use `sudo`.
-- Never modify `/Applications/Antigravity.app`.
+- Never modify `/Applications/Antigravity.app`, `/Applications/ChatGPT.app`, or `/Applications/DeepSeek Harness.app`.
 - Keep zero external dependencies (Node.js 22+ built-ins only).
 - Do not touch `com.a1412.antigravity.zhpatch` (AGY Plus) or `com.sptang.agent-finder` (agent-finder) LaunchAgents.
 - Never commit or push automatically without explicit user approval.

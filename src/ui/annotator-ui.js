@@ -8011,6 +8011,10 @@ export function createDesktopAnnotatorController({
     return true;
   }
 
+  function isUnverifiedFallbackConvId(convId) {
+    return /^(?:codex|dsh):(?:dom|title)_/.test(String(convId || ''));
+  }
+
   function onDocClick(e) {
     if (!enabled || !store) return;
     const clickDown = pendingBlockClickDown;
@@ -8021,7 +8025,7 @@ export function createDesktopAnnotatorController({
 
     const sendBtn = findComposerSendButton();
     if (sendBtn && (target === sendBtn || sendBtn.contains?.(target))) {
-      if (!sendingLock && store.getReadyAnnotations().length > 0) {
+      if (!sendingLock && !isUnverifiedFallbackConvId(lastConvId) && store.getReadyAnnotations().length > 0) {
         e.preventDefault();
         e.stopPropagation();
         triggerSendWithAnnotations();
@@ -8113,8 +8117,8 @@ export function createDesktopAnnotatorController({
         }
       }
       // 主按键点在处于禁用态的原生发送按钮上（例如底部主框为空但已有待发批注）时，直接合并/发送批注；
-      // 右键/中键绝不触发。
-      if (!sendingLock && store.getReadyAnnotations().length > 0) {
+      // 右键/中键绝不触发；会话 ID 仅为不可靠 DOM/title 兜底时绝不自动合并发送。
+      if (!sendingLock && !isUnverifiedFallbackConvId(lastConvId) && store.getReadyAnnotations().length > 0) {
         const sendBtn = findComposerSendButton();
         const isDisabledSend =
           sendBtn && (Boolean(sendBtn.disabled) || sendBtn.getAttribute?.('aria-disabled') === 'true');
@@ -8196,6 +8200,8 @@ export function createDesktopAnnotatorController({
     const target = e.target;
     if (target !== inputEl && !inputEl.contains?.(target)) return;
     syncConversation();
+    // Never auto-merge and send stored annotations on Enter when conversation ID is only an unverified DOM/title fallback
+    if (isUnverifiedFallbackConvId(lastConvId)) return;
     if (store.getReadyAnnotations().length === 0) return;
 
     e.preventDefault();
